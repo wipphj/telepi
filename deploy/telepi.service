@@ -1,0 +1,24 @@
+[Unit]
+Description=telepi - Telegram remote driver for local Pi Agent session
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=evan
+Group=evan
+WorkingDirectory=/home/evan/telepi
+ExecStart=/home/evan/.local/share/pi-node/node-v22.23.2-linux-x64/bin/node /home/evan/telepi/dist/index.js
+Restart=always
+RestartSec=5
+# 干净退出(0)也重启；只有 2/3 等保留状态码才停止（当前无此语义，统一 always）
+# 防止 OOM 时无限快速重启
+RestartSec=10
+# 环境文件：.env 由 systemd 注入（与 dotenv 加载等效，优先用这个避免 .env 权限问题）
+EnvironmentFile=/home/evan/telepi/.env
+# 日志交给 journald 一份
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
