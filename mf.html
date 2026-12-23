@@ -1,0 +1,375 @@
+<!DOCTYPE HTML>
+<html lang="zh-CN" >
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="apple-mobile-web-app-title" content="木风软件站">
+<meta http-equiv="Cache-Control" content="no-siteapp">
+<title>WebView 电视 v3.0.1 开源免费的电视直播应用-木风软件站</title>
+<meta name='robots' content='max-image-preview:large' />
+<link rel="alternate" title="oEmbed (JSON)" type="application/json+oembed" href="https://www.mfrjz.com/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwww.mfrjz.com%2Fsoft%2Fwebview-tv.html" />
+<link rel="alternate" title="oEmbed (XML)" type="text/xml+oembed" href="https://www.mfrjz.com/wp-json/oembed/1.0/embed?url=https%3A%2F%2Fwww.mfrjz.com%2Fsoft%2Fwebview-tv.html&#038;format=xml" />
+<style id='wp-img-auto-sizes-contain-inline-css' type='text/css'>
+img:is([sizes=auto i],[sizes^="auto," i]){contain-intrinsic-size:3000px 1500px}
+/*# sourceURL=wp-img-auto-sizes-contain-inline-css */
+</style>
+<style id='wp-block-library-inline-css' type='text/css'>
+:root{--wp-block-synced-color:#7a00df;--wp-block-synced-color--rgb:122,0,223;--wp-bound-block-color:var(--wp-block-synced-color);--wp-editor-canvas-background:#ddd;--wp-admin-theme-color:#007cba;--wp-admin-theme-color--rgb:0,124,186;--wp-admin-theme-color-darker-10:#006ba1;--wp-admin-theme-color-darker-10--rgb:0,107,160.5;--wp-admin-theme-color-darker-20:#005a87;--wp-admin-theme-color-darker-20--rgb:0,90,135;--wp-admin-border-width-focus:2px}@media (min-resolution:192dpi){:root{--wp-admin-border-width-focus:1.5px}}.wp-element-button{cursor:pointer}:root .has-very-light-gray-background-color{background-color:#eee}:root .has-very-dark-gray-background-color{background-color:#313131}:root .has-very-light-gray-color{color:#eee}:root .has-very-dark-gray-color{color:#313131}:root .has-vivid-green-cyan-to-vivid-cyan-blue-gradient-background{background:linear-gradient(135deg,#00d084,#0693e3)}:root .has-purple-crush-gradient-background{background:linear-gradient(135deg,#34e2e4,#4721fb 50%,#ab1dfe)}:root .has-hazy-dawn-gradient-background{background:linear-gradient(135deg,#faaca8,#dad0ec)}:root .has-subdued-olive-gradient-background{background:linear-gradient(135deg,#fafae1,#67a671)}:root .has-atomic-cream-gradient-background{background:linear-gradient(135deg,#fdd79a,#004a59)}:root .has-nightshade-gradient-background{background:linear-gradient(135deg,#330968,#31cdcf)}:root .has-midnight-gradient-background{background:linear-gradient(135deg,#020381,#2874fc)}:root{--wp--preset--font-size--normal:16px;--wp--preset--font-size--huge:42px}.has-regular-font-size{font-size:1em}.has-larger-font-size{font-size:2.625em}.has-normal-font-size{font-size:var(--wp--preset--font-size--normal)}.has-huge-font-size{font-size:var(--wp--preset--font-size--huge)}.has-text-align-center{text-align:center}.has-text-align-left{text-align:left}.has-text-align-right{text-align:right}.has-fit-text{white-space:nowrap!important}#end-resizable-editor-section{display:none}.aligncenter{clear:both}.items-justified-left{justify-content:flex-start}.items-justified-center{justify-content:center}.items-justified-right{justify-content:flex-end}.items-justified-space-between{justify-content:space-between}.screen-reader-text{border:0;clip-path:inset(50%);height:1px;margin:-1px;overflow:hidden;padding:0;position:absolute;width:1px;word-wrap:normal!important}.screen-reader-text:focus{background-color:#ddd;clip-path:none;color:#444;display:block;font-size:1em;height:auto;left:5px;line-height:normal;padding:15px 23px 14px;text-decoration:none;top:5px;width:auto;z-index:100000}html :where(.has-border-color){border-style:solid}html :where([style*=border-top-color]){border-top-style:solid}html :where([style*=border-right-color]){border-right-style:solid}html :where([style*=border-bottom-color]){border-bottom-style:solid}html :where([style*=border-left-color]){border-left-style:solid}html :where([style*=border-width]){border-style:solid}html :where([style*=border-top-width]){border-top-style:solid}html :where([style*=border-right-width]){border-right-style:solid}html :where([style*=border-bottom-width]){border-bottom-style:solid}html :where([style*=border-left-width]){border-left-style:solid}html :where(img[class*=wp-image-]){height:auto;max-width:100%}:where(figure){margin:0 0 1em}html :where(.is-position-sticky){--wp-admin--admin-bar--position-offset:var(--wp-admin--admin-bar--height,0px)}@media screen and (max-width:600px){html :where(.is-position-sticky){--wp-admin--admin-bar--position-offset:0px}}
+
+/*# sourceURL=wp-block-library-inline-css */
+</style>
+<style id='classic-theme-styles-inline-css' type='text/css'>
+/*! This file is auto-generated */
+.wp-block-button__link{color:#fff;background-color:#32373c;border-radius:9999px;box-shadow:none;text-decoration:none;padding:calc(.667em + 2px) calc(1.333em + 2px);font-size:1.125em}.wp-block-file__button{background:#32373c;color:#fff;text-decoration:none}
+/*# sourceURL=/wp-includes/css/classic-themes.min.css */
+</style>
+<style id='global-styles-inline-css' type='text/css'>
+:root{--wp--preset--aspect-ratio--square: 1;--wp--preset--aspect-ratio--4-3: 4/3;--wp--preset--aspect-ratio--3-4: 3/4;--wp--preset--aspect-ratio--3-2: 3/2;--wp--preset--aspect-ratio--2-3: 2/3;--wp--preset--aspect-ratio--16-9: 16/9;--wp--preset--aspect-ratio--9-16: 9/16;--wp--preset--color--black: #000000;--wp--preset--color--cyan-bluish-gray: #abb8c3;--wp--preset--color--white: #ffffff;--wp--preset--color--pale-pink: #f78da7;--wp--preset--color--vivid-red: #cf2e2e;--wp--preset--color--luminous-vivid-orange: #ff6900;--wp--preset--color--luminous-vivid-amber: #fcb900;--wp--preset--color--light-green-cyan: #7bdcb5;--wp--preset--color--vivid-green-cyan: #00d084;--wp--preset--color--pale-cyan-blue: #8ed1fc;--wp--preset--color--vivid-cyan-blue: #0693e3;--wp--preset--color--vivid-purple: #9b51e0;--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple: linear-gradient(135deg,rgb(6,147,227) 0%,rgb(155,81,224) 100%);--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan: linear-gradient(135deg,rgb(122,220,180) 0%,rgb(0,208,130) 100%);--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange: linear-gradient(135deg,rgb(252,185,0) 0%,rgb(255,105,0) 100%);--wp--preset--gradient--luminous-vivid-orange-to-vivid-red: linear-gradient(135deg,rgb(255,105,0) 0%,rgb(207,46,46) 100%);--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray: linear-gradient(135deg,rgb(238,238,238) 0%,rgb(169,184,195) 100%);--wp--preset--gradient--cool-to-warm-spectrum: linear-gradient(135deg,rgb(74,234,220) 0%,rgb(151,120,209) 20%,rgb(207,42,186) 40%,rgb(238,44,130) 60%,rgb(251,105,98) 80%,rgb(254,248,76) 100%);--wp--preset--gradient--blush-light-purple: linear-gradient(135deg,rgb(255,206,236) 0%,rgb(152,150,240) 100%);--wp--preset--gradient--blush-bordeaux: linear-gradient(135deg,rgb(254,205,165) 0%,rgb(254,45,45) 50%,rgb(107,0,62) 100%);--wp--preset--gradient--luminous-dusk: linear-gradient(135deg,rgb(255,203,112) 0%,rgb(199,81,192) 50%,rgb(65,88,208) 100%);--wp--preset--gradient--pale-ocean: linear-gradient(135deg,rgb(255,245,203) 0%,rgb(182,227,212) 50%,rgb(51,167,181) 100%);--wp--preset--gradient--electric-grass: linear-gradient(135deg,rgb(202,248,128) 0%,rgb(113,206,126) 100%);--wp--preset--gradient--midnight: linear-gradient(135deg,rgb(2,3,129) 0%,rgb(40,116,252) 100%);--wp--preset--font-size--small: 13px;--wp--preset--font-size--medium: 20px;--wp--preset--font-size--large: 36px;--wp--preset--font-size--x-large: 42px;--wp--preset--spacing--20: 0.44rem;--wp--preset--spacing--30: 0.67rem;--wp--preset--spacing--40: 1rem;--wp--preset--spacing--50: 1.5rem;--wp--preset--spacing--60: 2.25rem;--wp--preset--spacing--70: 3.38rem;--wp--preset--spacing--80: 5.06rem;--wp--preset--shadow--natural: 6px 6px 9px rgba(0, 0, 0, 0.2);--wp--preset--shadow--deep: 12px 12px 50px rgba(0, 0, 0, 0.4);--wp--preset--shadow--sharp: 6px 6px 0px rgba(0, 0, 0, 0.2);--wp--preset--shadow--outlined: 6px 6px 0px -3px rgb(255, 255, 255), 6px 6px rgb(0, 0, 0);--wp--preset--shadow--crisp: 6px 6px 0px rgb(0, 0, 0);}:where(.is-layout-flex){gap: 0.5em;}:where(.is-layout-grid){gap: 0.5em;}body .is-layout-flex{display: flex;}.is-layout-flex{flex-wrap: wrap;align-items: center;}.is-layout-flex > :is(*, div){margin: 0;}body .is-layout-grid{display: grid;}.is-layout-grid > :is(*, div){margin: 0;}:where(.wp-block-columns.is-layout-flex){gap: 2em;}:where(.wp-block-columns.is-layout-grid){gap: 2em;}:where(.wp-block-post-template.is-layout-flex){gap: 1.25em;}:where(.wp-block-post-template.is-layout-grid){gap: 1.25em;}.has-black-color{color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-color{color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-color{color: var(--wp--preset--color--white) !important;}.has-pale-pink-color{color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-color{color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-color{color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-color{color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-color{color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-color{color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-color{color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-color{color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-color{color: var(--wp--preset--color--vivid-purple) !important;}.has-black-background-color{background-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-background-color{background-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-background-color{background-color: var(--wp--preset--color--white) !important;}.has-pale-pink-background-color{background-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-background-color{background-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-background-color{background-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-background-color{background-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-background-color{background-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-background-color{background-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-background-color{background-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-background-color{background-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-background-color{background-color: var(--wp--preset--color--vivid-purple) !important;}.has-black-border-color{border-color: var(--wp--preset--color--black) !important;}.has-cyan-bluish-gray-border-color{border-color: var(--wp--preset--color--cyan-bluish-gray) !important;}.has-white-border-color{border-color: var(--wp--preset--color--white) !important;}.has-pale-pink-border-color{border-color: var(--wp--preset--color--pale-pink) !important;}.has-vivid-red-border-color{border-color: var(--wp--preset--color--vivid-red) !important;}.has-luminous-vivid-orange-border-color{border-color: var(--wp--preset--color--luminous-vivid-orange) !important;}.has-luminous-vivid-amber-border-color{border-color: var(--wp--preset--color--luminous-vivid-amber) !important;}.has-light-green-cyan-border-color{border-color: var(--wp--preset--color--light-green-cyan) !important;}.has-vivid-green-cyan-border-color{border-color: var(--wp--preset--color--vivid-green-cyan) !important;}.has-pale-cyan-blue-border-color{border-color: var(--wp--preset--color--pale-cyan-blue) !important;}.has-vivid-cyan-blue-border-color{border-color: var(--wp--preset--color--vivid-cyan-blue) !important;}.has-vivid-purple-border-color{border-color: var(--wp--preset--color--vivid-purple) !important;}.has-vivid-cyan-blue-to-vivid-purple-gradient-background{background: var(--wp--preset--gradient--vivid-cyan-blue-to-vivid-purple) !important;}.has-light-green-cyan-to-vivid-green-cyan-gradient-background{background: var(--wp--preset--gradient--light-green-cyan-to-vivid-green-cyan) !important;}.has-luminous-vivid-amber-to-luminous-vivid-orange-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-amber-to-luminous-vivid-orange) !important;}.has-luminous-vivid-orange-to-vivid-red-gradient-background{background: var(--wp--preset--gradient--luminous-vivid-orange-to-vivid-red) !important;}.has-very-light-gray-to-cyan-bluish-gray-gradient-background{background: var(--wp--preset--gradient--very-light-gray-to-cyan-bluish-gray) !important;}.has-cool-to-warm-spectrum-gradient-background{background: var(--wp--preset--gradient--cool-to-warm-spectrum) !important;}.has-blush-light-purple-gradient-background{background: var(--wp--preset--gradient--blush-light-purple) !important;}.has-blush-bordeaux-gradient-background{background: var(--wp--preset--gradient--blush-bordeaux) !important;}.has-luminous-dusk-gradient-background{background: var(--wp--preset--gradient--luminous-dusk) !important;}.has-pale-ocean-gradient-background{background: var(--wp--preset--gradient--pale-ocean) !important;}.has-electric-grass-gradient-background{background: var(--wp--preset--gradient--electric-grass) !important;}.has-midnight-gradient-background{background: var(--wp--preset--gradient--midnight) !important;}.has-small-font-size{font-size: var(--wp--preset--font-size--small) !important;}.has-medium-font-size{font-size: var(--wp--preset--font-size--medium) !important;}.has-large-font-size{font-size: var(--wp--preset--font-size--large) !important;}.has-x-large-font-size{font-size: var(--wp--preset--font-size--x-large) !important;}
+/*# sourceURL=global-styles-inline-css */
+</style>
+
+<link rel='stylesheet' id='style-css' href='https://www.mfrjz.com/wp-content/themes/dux/style.css?ver=9.6' type='text/css' media='all' />
+<link rel="https://api.w.org/" href="https://www.mfrjz.com/wp-json/" /><link rel="alternate" title="JSON" type="application/json" href="https://www.mfrjz.com/wp-json/wp/v2/posts/4225" /><link rel="canonical" href="https://www.mfrjz.com/soft/webview-tv.html" />
+<meta name="keywords" content="电视应用">
+<meta name="description" content="&nbsp;    应用简介：  WebView 电视是一款基于腾讯X5 WebView内核开发的电视直播App。这款App通过加载官方直播网页，自动识别网页中的video标签并实现全屏播放，为用户带来流畅的直播观看体验。  原理 该App的核心原理非常简单且高效：它直接加载官方直播网页，通过腾讯X5 WebView强">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="木风软件站">
+<meta property="og:title" content="WebView 电视 v3.0.1 开源免费的电视直播应用">
+<meta property="og:description" content="&nbsp; 应用简介： WebView 电视是一款基于腾讯X5 WebView内核开发的电视直播App。这款App通过加载官方直播网页，自动识别网页中的video标签并实现全屏播放，为用户带来流畅的直播观看体验。 原理 该App的核心原理...">
+<meta property="og:url" content="https://www.mfrjz.com/soft/webview-tv.html">
+<meta property="og:image" content="https://tu.yedimifeng.com/images/2025/12/31/80bee47340c7e10e83b0d0f6ce57e5a6.png">
+<meta property="twitter:card" content="summary_large_image">
+<meta property="twitter:title" content="WebView 电视 v3.0.1 开源免费的电视直播应用">
+<meta property="twitter:description" content="&nbsp; 应用简介： WebView 电视是一款基于腾讯X5 WebView内核开发的电视直播App。这款App通过加载官方直播网页，自动识别网页中的video标签并实现全屏播放，为用户带来流畅的直播观看体验。 原理 该App的核心原理...">
+<meta property="twitter:url" content="https://www.mfrjz.com/soft/webview-tv.html">
+<meta property="twitter:image" content="https://tu.yedimifeng.com/images/2025/12/31/80bee47340c7e10e83b0d0f6ce57e5a6.png">
+<style>.container{max-width:1300px}#focusslide{height:220px}@media (max-width: 600px) {#focusslide{height:150px}}</style><link rel="icon" href="https://www.mfrjz.com/wp-content/uploads/2020/12/2-150x150.png" sizes="32x32" />
+<link rel="icon" href="https://www.mfrjz.com/wp-content/uploads/2020/12/2.png" sizes="192x192" />
+<link rel="apple-touch-icon" href="https://www.mfrjz.com/wp-content/uploads/2020/12/2.png" />
+<meta name="msapplication-TileImage" content="https://www.mfrjz.com/wp-content/uploads/2020/12/2.png" />
+<link rel="shortcut icon" href="https://www.mfrjz.com/favicon.ico">
+</head>
+<body class="wp-singular post-template-default single single-post postid-4225 single-format-standard wp-theme-dux home nav_fixed m-excerpt-cat m-excerpt-desc comment-open site-layout-2 text-justify-on m-sidebar m-catplist-on m-user-on">
+<header class="header">
+	<div class="container">
+		<div class="logo"><a href="https://www.mfrjz.com" title="木风软件站-专注分享最好用的软件"><img src="https://www.mfrjz.com/wp-content/uploads/2025/12/logo1-1.png" alt="木风软件站-专注分享最好用的软件"><img class="-dark" src="https://www.mfrjz.com/wp-content/themes/dux/assets/img/logo-dark.png" alt="木风软件站-专注分享最好用的软件">木风软件站</a></div>		<div class="brand">欢迎光临<br>我们一直在努力</div>											<div class="navto-search search-show"><i class="tbfa">&#xe611;</i></div>
+							<ul class="site-nav site-navbar">
+			<li><a href="https://www.mfrjz.com/soft/category/airj">AI软件</a></li>
+<li class="menu-item-has-children"><a href="https://www.mfrjz.com/soft/category/pcsoft">电脑软件</a>
+<ul class="sub-menu">
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/scxz">上传下载</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/aqrj">安全软件</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/yybf">影音播放</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/yybj">影音编辑</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/sjhf">数据恢复</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/xtyh">系统优化</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/bckf">编程开发</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/wyll">网页浏览</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/ltgg">聊天工具</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/qdbd">驱动补丁</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/wordsoft">办公软件</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/txtx">图形图像</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/pcsoft/gongju">工具软件</a></li>
+</ul>
+</li>
+<li class="current-post-ancestor menu-item-has-children"><a href="https://www.mfrjz.com/soft/category/android">安卓应用</a>
+<ul class="sub-menu">
+	<li><a href="https://www.mfrjz.com/soft/category/android/androidrj">安卓软件</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/android/androidyx">安卓游戏</a></li>
+	<li class="current-post-ancestor current-menu-parent"><a href="https://www.mfrjz.com/soft/category/android/dsyy">电视应用</a></li>
+</ul>
+</li>
+<li class="menu-item-has-children"><a href="https://www.mfrjz.com/soft/category/xitong">系统下载</a>
+<ul class="sub-menu">
+	<li><a href="https://www.mfrjz.com/soft/category/xitong/linux">LINUX系统</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/xitong/macos">MAC苹果系统</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/xitong/windows">Windows系统</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/xitong/azmoni">安卓模拟器</a></li>
+	<li><a href="https://www.mfrjz.com/soft/category/xitong/xuiiji">虚拟机</a></li>
+</ul>
+</li>
+<li><a href="https://www.mfrjz.com/soft/category/dnyx">电脑游戏</a></li>
+<li><a href="https://www.mfrjz.com/soft/category/zxzixun">最新资讯</a></li>
+<li><a href="https://www.mfrjz.com/jianzu">捐助支持（2026）</a></li>
+		</ul>
+					<div class="topbar">
+				<ul class="site-nav topmenu">
+					<li><a href="https://www.mfrjz.com/soft/category/gonggao">公告</a></li>
+<li><a href="https://www.mfrjz.com/resetpassword">找回密码</a></li>
+<li><a href="https://www.mfrjz.com/mfapp">手机客户端</a></li>
+											<li class="menusns menu-item-has-children">
+							<a href="javascript:;">关注我们</a>
+							<ul class="sub-menu">
+								<li><a class="sns-wechat" href="javascript:;" title="添加微信" data-src="http://tu.yedimifeng.com/images/2022/08/13/3d2e8b6a1e5c6fddf074f0dd73a4b2b9.jpg">添加微信</a></li>															</ul>
+						</li>
+									</ul>
+															<a rel="nofollow" href="javascript:;" class="signin-loader">Hi, 请登录</a>
+						&nbsp; &nbsp; <a rel="nofollow" href="javascript:;" class="signup-loader">我要注册</a>
+						&nbsp; &nbsp; <a rel="nofollow" href="https://www.mfrjz.com/resetpassword">找回密码</a>
+												</div>
+																<a rel="nofollow" href="javascript:;" class="signin-loader m-icon-user"><i class="tbfa">&#xe641;</i></a>
+										</div>
+</header>
+	<div class="m-icon-nav">
+		<i class="tbfa">&#xe612;</i>
+		<i class="tbfa">&#xe606;</i>
+	</div>
+<div class="site-search">
+	<div class="container">
+		<form method="get" class="site-search-form" action="https://www.mfrjz.com/">
+    <input class="search-input" name="s" type="text" placeholder="输入关键字" value="" required="required">
+    <button class="search-btn" type="submit"><i class="tbfa">&#xe611;</i></button>
+</form>	</div>
+</div>
+	<div class="breadcrumbs">
+		<div class="container">当前位置：<a href="https://www.mfrjz.com">木风软件站</a> <small><i class="tbfa">&#xe87e;</i></small> <a href="https://www.mfrjz.com/soft/category/android">安卓应用</a> <small><i class="tbfa">&#xe87e;</i></small> <a href="https://www.mfrjz.com/soft/category/android/dsyy">电视应用</a> <small><i class="tbfa">&#xe87e;</i></small> 正文</div>
+	</div>
+<section class="container">
+	<div class="content-wrap">
+		<div class="content">
+											<header class="article-header">
+					<h1 class="article-title"><a href="https://www.mfrjz.com/soft/webview-tv.html">WebView 电视 v3.0.1 开源免费的电视直播应用</a></h1>
+					<div class="article-meta">
+						<span class="item">2026-07-08</span>																		<span class="item">分类：<a href="https://www.mfrjz.com/soft/category/android/dsyy" rel="category tag">电视应用</a></span>
+						<span class="item post-views">阅读(94340)</span>						<span class="item">评论(4)</span>																					<a href="javascript:;" rel="nofollow" etap="like" class="item item-like" data-pid="4225"><i class="tbfa">&#xe64c;</i>赞(<span>45</span>)</a>																									<span class="item"></span>
+					</div>
+				</header>
+								<article class="article-content" >
+															<p>&nbsp;</p>
+<p><img fetchpriority="high" decoding="async" class="" src="https://tu.yedimifeng.com/images/2025/12/31/80bee47340c7e10e83b0d0f6ce57e5a6.png" width="834" height="466" /></p>
+<p><strong>应用简介：</strong></p>
+<p>WebView 电视是一款基于腾讯X5 WebView内核开发的电视直播App。这款App通过加载官方直播网页，自动识别网页中的video标签并实现全屏播放，为用户带来流畅的直播观看体验。</p>
+<p><strong>原理</strong></p>
+<p id="">该App的核心原理非常简单且高效：它直接加载官方直播网页，通过腾讯X5 WebView强大的解析和渲染能力，自动识别网页中的video标签，并将其全屏展示。这一过程不仅简化了直播内容的获取方式，还确保了直播的稳定性和可靠性。</p>
+<div class="markdown-heading" dir="auto">
+<p dir="auto"><strong>功能</strong></p>
+<p>自动更新频道列表</p>
+</div>
+<p>多直播源</p>
+<p>播放异常自动换源/刷新</p>
+<p>应用自定义设置</p>
+<p>适配手机、平板和电视</p>
+<div class="markdown-heading" dir="auto">
+<h3 dir="auto">优势</h3>
+<p>直接使用官网直播链接，非常稳定可靠</p>
+</div>
+<p>兼容 m3u8 链接</p>
+<div class="markdown-heading" dir="auto">
+<p dir="auto"><strong>局限</strong></p>
+<p>&nbsp;</p>
+</div>
+<p>比起直接加载直播源，载入频道稍长，需要等待一定时间</p>
+<p>使用的是网页播放器播放，对设备性能有一定的要求</p>
+<p>无法选择视频清晰度</p>
+<div class="markdown-heading" dir="auto">
+<p dir="auto"><strong>FAQ</strong></p>
+<p><strong>Q: 在电视机/盒子上无法自动全屏？</strong></p>
+</div>
+<p>A: 一般是设备 WebView 的问题，待X5内核下载完成，重启 App 即可。若无法自动下载X5内核，请在设置-TBS调试界面内手动安装。</p>
+<p><strong>Q: 我打开怎么只有CCTV-1？</strong><br />
+A: 频道列表托管在Github，出现此问题请检查您与Github之间的连接。</p>
+<p><strong>频道列表托管在Github，如果你安装后没有频道列表，或者加载慢，那就是你的网络无法访问Github</strong></p>
+<p><strong>更新说明：</strong></p>
+<p>v3.0.1</p>
+<p>1. 增加 自定义 功能<br />
+2. 增加 滑动调节亮度/音量 功能（默认开启）<br />
+3. 增加 加载外部 WebView 功能<br />
+4. 增加 央视频优先 功能<br />
+5. 支持 Android 17<br />
+6. 增加一些动画效果<br />
+7. 重构屏幕适配，以解决在高版本系统上，界面忽大忽小的问题<br />
+8. 修复退出后，App还在最近任务列表显示的问题</p>
+<p>v3.0.0火狐版</p>
+<p>1. 体积很大，火狐版自带浏览器内核，因此体积无法做到标准版那样小。考虑用不了标准版的设备一般都是老电视，所以我只自带了armv7架构的内核，不然体积非常大。即便这样，火狐版的体积也有80M左右了 。</p>
+<p>2. 由于架构不同，“调整画面比例” 功能不可用。</p>
+<p>3. 由于内核内置，不取决于系统内核和X5内核，所以内核名称固定显示为GCK。</p>
+<p>4. 没有其他不同了，功能都是一样的。标准版和火狐版也是不共存的，会相互覆盖（选择自己喜欢的即可，两个都装无意义）。</p>
+<p>v2.1.2</p>
+<p>1. 增加左右键换源的功能，有需要的用户可以去【设置-左右键功能】开启<br />
+2. 修复荣耀设备的WebView类型识别不准确的问题<br />
+3. 修复荔枝网无法播放的问题</p>
+<p>v2.1.1</p>
+<p>1. 由于不稳定，【自动小窗播放】添加实验性标志<br />
+2. 修复软件在低版本系统打开崩溃的问题<br />
+3. 修复偶现数字换台导致崩溃</p>
+<p><span style="color: #ff0000;"><strong>最新版本</strong></span></p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/38fb3f0155c3" target="_blank" rel="noopener">WebViewTV_3.0.1.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://url79.ctfile.com/f/2783079-17569839414812-73c64d?p=4119" target="_blank" rel="noopener">WebViewTV_3.0.1.apk</a> 密码：4119</p>
+<p><strong>历史版本</strong></p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/45079e441b10" target="_blank" rel="noopener">WebViewTV3.0.0火狐版.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://url86.ctfile.com/f/405886-17569799235248-3ec6df?p=1688" target="_blank" rel="noopener">WebViewTV3.0.0火狐版.apk</a> 密码：1688</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/33a845d25336" target="_blank" rel="noopener"><span class="title">WebViewTV_2.1.2.apk</span></a></p>
+<p>备用地址：<a rel="nofollow" href="https://url79.ctfile.com/f/2783079-17569790503374-f169dc?p=4119" target="_blank" rel="noopener"><span class="title">WebViewTV_2.1.2.apk</span></a> 密码：4119</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/7837906f783c" target="_blank" rel="noopener">WebViewTV_2.1.1.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.baidu.com/s/15w1oMFZrexBl6n5alXblFw?pwd=j7p5" target="_blank" rel="noopener">WebViewTV_2.1.1.apk</a> 密码：j7p5</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/a78d8f81ca3f" target="_blank" rel="noopener">WebViewTV_2.1.0.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.baidu.com/s/1yBj0cEd8WaqWO9N80gWEPQ?pwd=cszh" target="_blank" rel="noopener">WebViewTV_2.1.0.apk</a> 密码：cszh</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/7298d88fc155" target="_blank" rel="noopener">WebViewTV_2.0.4.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VOdh_EVyNx9tck9hrXppPsM4A1?pwd=j9cx#" target="_blank" rel="noopener">WebViewTV_2.0.4.apk</a> 密码：j9cx</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/71c0301c5c7b" target="_blank" rel="noopener">WebViewTV_2.0.1.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VOc_VNYYuAPHuBl5B2xEjYKWA1?pwd=wdzx#" target="_blank" rel="noopener">WebViewTV_2.0.1.apk</a> 密码：wdzx</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/14e81eea88da" target="_blank" rel="noopener">WebViewTV_2.0.0.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VOcHOoDRBueuS0xI7-KHwzm9A1?pwd=mv7t#" target="_blank" rel="noopener">WebViewTV_2.0.0.apk</a> 密码：mv7t</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/bf3cf9eea7ca" target="_blank" rel="noopener">WebViewTV_1.13.3.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.baidu.com/s/1mzaguuyllAIbfCOlAZHOyw?pwd=38a7" target="_blank" rel="noopener">WebViewTV_1.13.3.apk</a> 密码：38a7</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/4579a68145ba" target="_blank" rel="noopener">WebViewTV_1.13.1.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.baidu.com/s/1_gUR0gIZmD0za5qPUsq5iA?pwd=dhip" target="_blank" rel="noopener">WebViewTV_1.13.1.apk</a> 密码：dhip</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/6db7614bf592" target="_blank" rel="noopener">WebViewTV_1.13.0.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.baidu.com/s/1XWf8pjtlBBZWRTE8dM6BiA?pwd=buxy" target="_blank" rel="noopener">WebViewTV_1.13.0.apk</a> 密码：buxy</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/97a2d5ebf24c" target="_blank" rel="noopener">WebViewTV_1.12.1.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VOWQB-xbkZZ7gI8UnNzAkumbA1?pwd=hmv3#" target="_blank" rel="noopener">WebViewTV_1.12.1.apk</a> 密码：hmv3</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/77faccdcf5c4" target="_blank" rel="noopener">WebViewTV_1.10.10.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VOPtoSJIDc5hNkYvlj1oUiJIA1?pwd=pnyf#" target="_blank" rel="noopener">WebViewTV_1.10.10.apk</a> 密码：pnyf</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/f3e9d0770d57" target="_blank" rel="noopener">WebViewTV_1.10.9.apk</a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VOP1O8Tpeb6v-im-wVm2_nQTA1?pwd=yeap#" target="_blank" rel="noopener">WebViewTV_1.10.9.apk</a> 密码：yeap</p>
+<p>下载地址：<a rel="nofollow" href="https://pan.quark.cn/s/2e55cfb96315" target="_blank" rel="noopener"><span class="title">WebViewTV_1.10.8.apk</span></a></p>
+<p>备用地址：<a rel="nofollow" href="https://pan.xunlei.com/s/VONyqaQUQMqjqyEjbcOmsEIgA1?pwd=fr9q#" target="_blank" rel="noopener"><span class="title">WebViewTV_1.10.8.apk</span></a> 密码：fr9q</p>
+									</article>
+																	<div class="post-actions">
+						<a href="javascript:;" rel="nofollow" etap="like" class="post-like action action-like" data-pid="4225"><i class="tbfa">&#xe64c;</i>赞(<span>45</span>)</a>						<a href="javascript:;" rel="nofollow" class="action action-rewards" data-event="rewards">打赏</a>											</div>
+								<div class="post-copyright-custom">版权声明：本文采用知识共享 署名4.0国际许可协议 [BY-NC-SA] 进行授权<br>文章名称：《WebView 电视 v3.0.1 开源免费的电视直播应用》<br>文章链接：<a href="https://www.mfrjz.com/soft/webview-tv.html">https://www.mfrjz.com/soft/webview-tv.html</a><br>本站资源仅供个人学习交流，请于下载后24小时内删除，不允许用于商业用途，否则法律问题自行承担。</div>			
+			<div class="shares"><dfn>分享到</dfn><a rel="nofollow" href="javascript:;" data-url="https://www.mfrjz.com/soft/webview-tv.html" class="share-weixin" title="分享到微信"><i class="tbfa">&#xe61e;</i></a><a rel="nofollow" etap="share" data-share="weibo" class="share-tsina" title="分享到微博"><i class="tbfa">&#xe645;</i></a><a rel="nofollow" etap="share" data-share="qq" class="share-sqq" title="分享到QQ好友"><i class="tbfa">&#xe60f;</i></a><a rel="nofollow" etap="share" data-share="qzone" class="share-qzone" title="分享到QQ空间"><i class="tbfa">&#xe600;</i></a><a rel="nofollow" etap="share" data-share="line" class="share-line" title="分享到Line"><i class="tbfa">&#xe6fb;</i></a><a rel="nofollow" etap="share" data-share="twitter" class="share-twitter" title="分享到X"><i class="tbfa">&#xe604;</i></a><a rel="nofollow" etap="share" data-share="facebook" class="share-facebook" title="分享到Facebook"><i class="tbfa">&#xe725;</i></a><a rel="nofollow" etap="share" data-share="telegram" class="share-telegram" title="分享到Telegram"><i class="tbfa">&#xe9ac;</i></a><a rel="nofollow" etap="share" data-share="skype" class="share-skype" title="分享到Skype"><i class="tbfa">&#xe87d;</i></a></div>
+							<div class="article-tags"></div>
+			
+			
+							<nav class="article-nav">
+					<span class="article-nav-prev">上一篇<br><a href="https://www.mfrjz.com/soft/yimujizhang.html" rel="prev">一木记账 v6.5.6 无广告纯净版</a></span>
+					<span class="article-nav-next">下一篇<br><a href="https://www.mfrjz.com/soft/wps-office-2023.html" rel="next">办公软件WPS Office 2023 v12.1.0.26899 免激活、去水印专业版</a></span>
+				</nav>
+			
+						<div class="relates relates-imagetext"><div class="title"><h3>相关推荐</h3></div><ul><li><a target="_blank" href="https://www.mfrjz.com/soft/mydv.html"><img src="https://tu.yedimifeng.com/images/2026/03/11/609346fe6d84e64ea8c59e5d9f92bed7.jpg" alt="myDV v2.0.34 电视版-抖音第三方客户端-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/mydv.html">myDV v2.0.34 电视版-抖音第三方客户端</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/nativewasmtv.html"><img src="https://tu.yedimifeng.com/images/2026/08/13/b28b656a2b7f3b9e73fbb33b50bab237.jpg" alt="NativeWasmTv 网页电视 1.8.0 电视直播软件-支持老电视-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/nativewasmtv.html">NativeWasmTv 网页电视 1.8.0 电视直播软件-支持老电视</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/yingshicang.html"><img src="https://tu.yedimifeng.com/images/2025/08/04/f2e32f1d605cc5c8f1f4fe5eeecb2484.jpg" alt="影视仓  v3.3.8手机版/v6.2.8 TV盒子版开源版本-内置地址源支持高清直播-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/yingshicang.html">影视仓  v3.3.8手机版/v6.2.8 TV盒子版开源版本-内置地址源支持高清直播</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/dongyutvweb.html"><img src="https://tu.yedimifeng.com/images/2026/01/16/4f79c19af9ccde83fc04f19fcc93c4fe.jpg" alt="DongYuTvWeb v2.1.1 电视直播-聚合央视、卫视、地方台-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/dongyutvweb.html">DongYuTvWeb v2.1.1 电视直播-聚合央视、卫视、地方台</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/piliplus.html"><img src="https://tu.yedimifeng.com/images/2026/02/09/ed844b2498c58042608305ee3a701548.jpg" alt="PiliPlus v2.1.5 体验非常好的第三方客户端-支持横屏-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/piliplus.html">PiliPlus v2.1.5 体验非常好的第三方客户端-支持横屏</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/ziyuanmaotv.html"><img src="https://tu.yedimifeng.com/images/2025/11/27/bcd4b5db1621f3cce1a278f19af944b9.jpg" alt="资源猫TV v5.0.9 安卓清爽版-集合几十路影视资源路线-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/ziyuanmaotv.html">资源猫TV v5.0.9 安卓清爽版-集合几十路影视资源路线</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/kuandaidianshi.html"><img src="https://tu.yedimifeng.com/images/2026/09/18/b9e0612eef46ec1e97dfb0f1cdc8b400.jpg" alt="宽带电视v1.0 一款免费视直播软件2026-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/kuandaidianshi.html">宽带电视v1.0 一款免费视直播软件2026</a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/tvboxq215613905-v2025.html"><img src="https://tu.yedimifeng.com/images/2025/03/02/d713b372df4a8e1e8cf896c00be09faa.jpg" alt="TVBox(q215613905) v20260914-1520空壳版-电视端影视播放器-木风软件站" class="thumb"></a><a href="https://www.mfrjz.com/soft/tvboxq215613905-v2025.html">TVBox(q215613905) v20260914-1520空壳版-电视端影视播放器</a></li></ul></div>						<div class="title" id="comments">
+	<h3>评论 <b>4</b></h3>
+</div>
+	<div id="respond" class="no_webshot">
+		
+			<form action="https://www.mfrjz.com/wp-comments-post.php" method="post" id="commentform">
+				<div class="comt">
+					<div class="comt-title">
+						<img alt='' data-src='https://cravatar.cn/avatar/?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo avatar-default' height='50' width='50' decoding='async'/>						<p><a rel="nofollow" id="cancel-comment-reply-link" href="javascript:;">取消</a></p>
+					</div>
+					<div class="comt-box">
+						<textarea placeholder="你的评论可以一针见血" class="input-block-level comt-area" name="comment" id="comment" cols="100%" rows="3" tabindex="1" onkeydown="if(event.ctrlKey&amp;&amp;event.keyCode==13){document.getElementById('submit').click();return false};"></textarea>
+						<div class="comt-ctrl">
+							<div class="comt-tips"><input type='hidden' name='comment_post_ID' value='4225' id='comment_post_ID' />
+<input type='hidden' name='comment_parent' id='comment_parent' value='0' />
+<p style="display: none;"><input type="hidden" id="akismet_comment_nonce" name="akismet_comment_nonce" value="f1fd9cf3e9" /></p><label for="comment_mail_notify" class="checkbox inline hide" style="padding-top:0"><input type="checkbox" name="comment_mail_notify" id="comment_mail_notify" value="comment_mail_notify" checked="checked"/>有人回复时邮件通知我</label><p style="display: none !important;" class="akismet-fields-container" data-prefix="ak_"><label>&#916;<textarea name="ak_hp_textarea" cols="45" rows="8" maxlength="100"></textarea></label><input type="hidden" id="ak_js_1" name="ak_js" value="106"/><script>document.getElementById( "ak_js_1" ).setAttribute( "value", ( new Date() ).getTime() );</script></p></div>
+							<button type="submit" name="submit" id="submit" tabindex="5">提交评论</button>
+							<!-- <span data-type="comment-insert-smilie" class="muted comt-smilie"><i class="icon-thumbs-up icon12"></i> 表情</span> -->
+						</div>
+					</div>
+
+																		<div class="comt-comterinfo" id="comment-author-info" >
+								<ul>
+									<li><input class="ipt" type="text" name="author" id="author" value="" tabindex="2" placeholder="昵称(必填)"></li>
+									<li><input class="ipt" type="text" name="email" id="email" value="" tabindex="3" placeholder="邮箱(必填)"></li>
+									<li><input class="ipt" type="text" name="url" id="url" value="" tabindex="4" placeholder="网址"></li>
+								</ul>
+							</div>
+															</div>
+
+			</form>
+			</div>
+	<div id="postcomments">
+		<ol class="commentlist">
+			<li class="comment even thread-even depth-1" id="comment-25071"><span class="comt-f">#1</span><div class="comt-avatar"><img alt='' data-src='https://cravatar.cn/avatar/34008dea792918be42be9b5cce1bd8d159977d48ec1960200f965192a8c3391e?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/34008dea792918be42be9b5cce1bd8d159977d48ec1960200f965192a8c3391e?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/></div><div class="comt-main" id="div-comment-25071"><p>在发货系统x86下不能使用</p>
+<div class="comt-meta"><span class="comt-author">liu</span>2年前 (2024-12-29)<a rel="nofollow" class="comment-reply-link" href="https://www.mfrjz.com/soft/webview-tv.html?replytocom=25071#respond" data-commentid="25071" data-postid="4225" data-belowelement="div-comment-25071" data-respondelement="respond" data-replyto="回复给 liu" aria-label="回复给 liu">回复</a></div></div></li><!-- #comment-## -->
+<li class="comment odd alt thread-odd thread-alt depth-1" id="comment-25072"><span class="comt-f">#2</span><div class="comt-avatar"><img alt='' data-src='https://cravatar.cn/avatar/34008dea792918be42be9b5cce1bd8d159977d48ec1960200f965192a8c3391e?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/34008dea792918be42be9b5cce1bd8d159977d48ec1960200f965192a8c3391e?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/></div><div class="comt-main" id="div-comment-25072"><p>在凤凰系统X86里不能运行</p>
+<div class="comt-meta"><span class="comt-author">liu</span>2年前 (2024-12-29)<a rel="nofollow" class="comment-reply-link" href="https://www.mfrjz.com/soft/webview-tv.html?replytocom=25072#respond" data-commentid="25072" data-postid="4225" data-belowelement="div-comment-25072" data-respondelement="respond" data-replyto="回复给 liu" aria-label="回复给 liu">回复</a></div></div></li><!-- #comment-## -->
+<li class="comment even thread-even depth-1" id="comment-39701"><span class="comt-f">#3</span><div class="comt-avatar"><img alt='' data-src='https://cravatar.cn/avatar/81eff3cd291dae03af438e57fd4e29c5b90548303d6bc4bee0049da1fcbfc4de?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/81eff3cd291dae03af438e57fd4e29c5b90548303d6bc4bee0049da1fcbfc4de?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/></div><div class="comt-main" id="div-comment-39701"><p>电视上不能用，说浏览器版本低</p>
+<div class="comt-meta"><span class="comt-author">fuuf</span>1年前 (2025-07-31)<a rel="nofollow" class="comment-reply-link" href="https://www.mfrjz.com/soft/webview-tv.html?replytocom=39701#respond" data-commentid="39701" data-postid="4225" data-belowelement="div-comment-39701" data-respondelement="respond" data-replyto="回复给 fuuf" aria-label="回复给 fuuf">回复</a></div></div></li><!-- #comment-## -->
+<li class="comment odd alt thread-odd thread-alt depth-1" id="comment-41317"><span class="comt-f">#4</span><div class="comt-avatar"><img alt='' data-src='https://cravatar.cn/avatar/81eff3cd291dae03af438e57fd4e29c5b90548303d6bc4bee0049da1fcbfc4de?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/81eff3cd291dae03af438e57fd4e29c5b90548303d6bc4bee0049da1fcbfc4de?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/></div><div class="comt-main" id="div-comment-41317"><p>提示浏览器版本低，用不了</p>
+<div class="comt-meta"><span class="comt-author">fuuf</span>1年前 (2025-08-23)<a rel="nofollow" class="comment-reply-link" href="https://www.mfrjz.com/soft/webview-tv.html?replytocom=41317#respond" data-commentid="41317" data-postid="4225" data-belowelement="div-comment-41317" data-respondelement="respond" data-replyto="回复给 fuuf" aria-label="回复给 fuuf">回复</a></div></div></li><!-- #comment-## -->
+		</ol>
+		<div class="pagenav">
+					</div>
+	</div>
+		</div>
+	</div>
+	<div class="sidebar">
+	<div class="widget-on-phone widget widget_ui_posts"><h3>置顶推荐</h3><ul class="nopic"><li><a target="_blank" href="https://www.mfrjz.com/soft/202611.html"><span class="text">2026年双十一红包活动来了【京东、淘宝每天可领】</span><span class="muted">2026-10-20</span></a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/7maoxishuo.html"><span class="text">七猫免费小说APP v8.9.0会员版 去广告vip解锁版</span><span class="muted">2026-10-19</span></a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/gkd-v.html"><span class="text">GKD v1.13.0-beta-2 开屏广告自动跳过工具＋规则接口</span><span class="muted">2026-10-19</span></a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/seven.html"><span class="text">7分钟锻炼 Seven 9.25.19 安卓版会员解锁版</span><span class="muted">2026-10-19</span></a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/xifandongman.html"><span class="text">稀饭动漫 v6.0.25 去广告纯净版-二次元爱好者追番工具</span><span class="muted">2026-10-19</span></a></li><li><a target="_blank" href="https://www.mfrjz.com/soft/hongguodj.html"><span class="text">红果免费短剧 v7.4.1.64 VIP会员版</span><span class="muted">2026-10-15</span></a></li></ul></div><div class="widget widget_ui_tags"><h3>热门标签</h3><div class="items"><a href="https://www.mfrjz.com/soft/tag/%e7%94%b5%e8%a7%86%e7%9b%b4%e6%92%ad" title="电视直播">电视直播</a><a href="https://www.mfrjz.com/soft/tag/%e5%bd%b1%e8%a7%86%e7%82%b9%e6%92%ad" title="影视点播">影视点播</a><a href="https://www.mfrjz.com/soft/tag/%e5%bd%b1%e8%a7%86" title="影视">影视</a><a href="https://www.mfrjz.com/soft/tag/%e5%b0%8f%e8%af%b4" title="小说">小说</a><a href="https://www.mfrjz.com/soft/tag/%e7%94%b5%e8%a7%86%e7%9b%92%e5%ad%90" title="电视盒子">电视盒子</a><a href="https://www.mfrjz.com/soft/tag/%e5%8a%9e%e5%85%ac%e8%bd%af%e4%bb%b6" title="办公软件">办公软件</a><a href="https://www.mfrjz.com/soft/tag/windows-11" title="Windows 11">Windows 11</a><a href="https://www.mfrjz.com/soft/tag/%e4%b8%8b%e8%bd%bd%e5%b7%a5%e5%85%b7" title="下载工具">下载工具</a><a href="https://www.mfrjz.com/soft/tag/%e6%92%ad%e6%94%be%e5%99%a8" title="播放器">播放器</a><a href="https://www.mfrjz.com/soft/tag/windows" title="windows">windows</a><a href="https://www.mfrjz.com/soft/tag/%e7%94%b5%e8%a7%86%e7%82%b9%e6%92%ad" title="电视点播">电视点播</a><a href="https://www.mfrjz.com/soft/tag/%e7%9b%b4%e6%92%ad%e8%bd%af%e4%bb%b6" title="直播软件">直播软件</a><a href="https://www.mfrjz.com/soft/tag/office" title="Office">Office</a><a href="https://www.mfrjz.com/soft/tag/%e5%bd%b1%e8%a7%86tv" title="影视TV">影视TV</a><a href="https://www.mfrjz.com/soft/tag/cad" title="CAD">CAD</a><a href="https://www.mfrjz.com/soft/tag/%e6%b5%8f%e8%a7%88%e5%99%a8" title="浏览器">浏览器</a><a href="https://www.mfrjz.com/soft/tag/%e5%b9%bf%e5%91%8a%e6%8b%a6%e6%88%aa" title="广告拦截">广告拦截</a><a href="https://www.mfrjz.com/soft/tag/%e7%82%b9%e6%92%ad%e8%bd%af%e4%bb%b6" title="点播软件">点播软件</a><a href="https://www.mfrjz.com/soft/tag/%e6%bf%80%e6%b4%bb%e8%a1%a5%e4%b8%81" title="激活补丁">激活补丁</a><a href="https://www.mfrjz.com/soft/tag/%e8%a7%86%e9%a2%91%e7%bc%96%e8%be%91" title="视频编辑">视频编辑</a><a href="https://www.mfrjz.com/soft/tag/%e7%94%b5%e8%a7%86k%e6%ad%8c" title="电视K歌">电视K歌</a><a href="https://www.mfrjz.com/soft/tag/%e6%95%b0%e6%8d%ae%e6%81%a2%e5%a4%8d" title="数据恢复">数据恢复</a><a href="https://www.mfrjz.com/soft/tag/%e5%84%bf%e6%ad%8c" title="儿歌">儿歌</a><a href="https://www.mfrjz.com/soft/tag/%e5%90%af%e5%8a%a8%e7%9b%98" title="启动盘">启动盘</a><a href="https://www.mfrjz.com/soft/tag/%e7%be%8e%e5%89%a7" title="美剧">美剧</a><a href="https://www.mfrjz.com/soft/tag/%e7%82%b9%e6%92%ad" title="点播">点播</a><a href="https://www.mfrjz.com/soft/tag/%e6%b5%8b%e9%80%9f%e8%bd%af%e4%bb%b6" title="测速软件">测速软件</a><a href="https://www.mfrjz.com/soft/tag/%e5%b1%8f%e5%b9%95%e5%bd%95%e5%83%8f" title="屏幕录像">屏幕录像</a><a href="https://www.mfrjz.com/soft/tag/gif%e5%8a%a8%e7%94%bb" title="GIF动画">GIF动画</a><a href="https://www.mfrjz.com/soft/tag/%e9%98%85%e8%af%bb%e5%99%a8" title="阅读器">阅读器</a></div></div><div class="widget widget_ui_comments"><h3>最新评论</h3><ul><li><a href="https://www.mfrjz.com/soft/okyingshitv.html/comment-page-1#comment-66866" title="OK影视TV 5.0.5 Pro影视点播+电视直播+接口源"><img alt='' data-src='https://cravatar.cn/avatar/d10b2ce7e0e703e12b18d6f6677df32cc63c4abc72e8dcda632e2ff5a1038be4?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/d10b2ce7e0e703e12b18d6f6677df32cc63c4abc72e8dcda632e2ff5a1038be4?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>dreampjk</strong> 4天前：<br>5.0.5手机版本下载的是3.7.5版本</a></li><li><a href="https://www.mfrjz.com/soft/hongguodj.html/comment-page-1#comment-66863" title="红果免费短剧 v7.4.1.64 VIP会员版"><img alt='' data-src='https://cravatar.cn/avatar/515a0dffc2eb995fc333cfbc1cccdc747cf0fb68389a495da0ffb0871bd603d3?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/515a0dffc2eb995fc333cfbc1cccdc747cf0fb68389a495da0ffb0871bd603d3?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>coolewe</strong> 4天前：<br>破解会员版 ，没有金币可以领取了吗？？</a></li><li><a href="https://www.mfrjz.com/soft/tvboxzs.html/comment-page-1#comment-66583" title="TVbox助手 v2.2.0TVbox在线获取接口+接口解密+一键配置win版本"><img alt='' data-src='https://cravatar.cn/avatar/618a6f8ff10ecea15a855847eae9fdb43c108ca1ff23129859f23f3fcfa017f5?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/618a6f8ff10ecea15a855847eae9fdb43c108ca1ff23129859f23f3fcfa017f5?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>瞌睡大王</strong> 1周前 (10-15)：<br>谢谢大佬</a></li><li><a href="https://www.mfrjz.com/soft/tvboxzs.html/comment-page-1#comment-66582" title="TVbox助手 v2.2.0TVbox在线获取接口+接口解密+一键配置win版本"><img alt='' data-src='https://cravatar.cn/avatar/8c6eacbf8aa3372c3bb8698e9f81290e48d5a3eab9e5a819fa3ffd7862ea8343?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/8c6eacbf8aa3372c3bb8698e9f81290e48d5a3eab9e5a819fa3ffd7862ea8343?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>木风</strong> 1周前 (10-15)：<br>这个助手应该是失效了，看看这个吧：https://www.mfrjz.com/soft/tvboxjiekuo.html</a></li><li><a href="https://www.mfrjz.com/soft/tvboxzs.html/comment-page-1#comment-66555" title="TVbox助手 v2.2.0TVbox在线获取接口+接口解密+一键配置win版本"><img alt='' data-src='https://cravatar.cn/avatar/618a6f8ff10ecea15a855847eae9fdb43c108ca1ff23129859f23f3fcfa017f5?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/618a6f8ff10ecea15a855847eae9fdb43c108ca1ff23129859f23f3fcfa017f5?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>瞌睡大王</strong> 1周前 (10-15)：<br>提示：解密中，莫着急，转几圈啥也没有</a></li><li><a href="https://www.mfrjz.com/soft/budingsaomiao.html/comment-page-1#comment-66419" title="布丁扫描 v3.6.4.1免费无限制使用的专业扫描软件"><img alt='' data-src='https://cravatar.cn/avatar/8c6eacbf8aa3372c3bb8698e9f81290e48d5a3eab9e5a819fa3ffd7862ea8343?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/8c6eacbf8aa3372c3bb8698e9f81290e48d5a3eab9e5a819fa3ffd7862ea8343?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>木风</strong> 1周前 (10-13)：<br>已更正</a></li><li><a href="https://www.mfrjz.com/soft/budingsaomiao.html/comment-page-1#comment-66417" title="布丁扫描 v3.6.4.1免费无限制使用的专业扫描软件"><img alt='' data-src='https://cravatar.cn/avatar/8c6eacbf8aa3372c3bb8698e9f81290e48d5a3eab9e5a819fa3ffd7862ea8343?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/8c6eacbf8aa3372c3bb8698e9f81290e48d5a3eab9e5a819fa3ffd7862ea8343?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>木风</strong> 1周前 (10-13)：<br>收到，已更正</a></li><li><a href="https://www.mfrjz.com/soft/budingsaomiao.html/comment-page-1#comment-66395" title="布丁扫描 v3.6.4.1免费无限制使用的专业扫描软件"><img alt='' data-src='https://cravatar.cn/avatar/0268ceb33e22868a70a6d6477631abed25fe46504e7020d539d28e030ad826dd?s=50&#038;d=monsterid' srcset='https://cravatar.cn/avatar/0268ceb33e22868a70a6d6477631abed25fe46504e7020d539d28e030ad826dd?s=100&#038;d=monsterid 2x' class='avatar avatar-50 photo' height='50' width='50' decoding='async'/> <strong>行者无疆</strong> 1周前 (10-13)：<br>链接放错了，是多邻国的链接</a></li></ul></div><div class="widget widget_ui_statistics"><h3>网站统计</h3><ul><li><strong>日志总数：</strong>923</li><li><strong>评论总数：</strong>1674</li><li><strong>标签总数：</strong>59</li><li><strong>分类总数：</strong>30</li></ul></div></div></section>
+
+<div class="branding">
+	<div class="container">
+		<h2>专注 分享</h2>
+		<h4></h4>
+		<a target="_blank" class="btn btn-primary" href="https://www.mfrjz.com">联系我们<i class="tbfa">&#xe87e;</i></a><a target="_blank" class="btn btn-primary" href="https://www.mfrjz.com">关于我们<i class="tbfa">&#xe87e;</i></a>	</div>
+</div><footer class="footer">
+	<div class="container">
+					<div class="flinks">
+				<strong>友情链接</strong>
+	<ul class='xoxo blogroll'>
+<li><a href="https://www.yedimifeng.com/" rel="friend" title="资源分享平台" target="_blank">野地蜜蜂</a></li>
+<li><a href="https://www.yifengapp.com/" rel="contact">易风资源网</a></li>
+
+	</ul>
+
+			</div>
+						<p>&copy; 2016-2026 &nbsp; <a href="https://www.mfrjz.com">木风软件站</a> &nbsp; 本站主题由 <a href="https://themebetter.com?um=0xgg5" target="_blank">themebetter</a> 提供 &nbsp; </p>
+		请求次数：96 次，加载用时：0.410 秒，内存占用：57.47 MB		<script>
+var _hmt = _hmt || [];
+(function() {
+  var hm = document.createElement("script");
+  hm.src = "https://hm.baidu.com/hm.js?d69691c5ab49bc03b948e0c1dde62c66";
+  var s = document.getElementsByTagName("script")[0]; 
+  s.parentNode.insertBefore(hm, s);
+})();
+</script>
+	</div>
+</footer>
+<div class="rewards-popover-mask" data-event="rewards-close"></div><div class="rewards-popover"><h3>如果觉得资源有用就打赏一下作者呗</h3><h5>非常感谢你的打赏，我们将继续给力更多优质内容，让我们一起创建更加美好的网络世界！</h5><div class="rewards-popover-item"><h4>支付宝扫一扫</h4><img src="http://tu.yedimifeng.com/images/2022/08/13/1ee20ca12d49dc9656997acf7832e6ba.jpg"></div><div class="rewards-popover-item"><h4>微信扫一扫</h4><img src="http://tu.yedimifeng.com/images/2022/08/13/a5e4998691b60bca0e15a8b5064d3f79.jpg"></div><span class="rewards-popover-close" data-event="rewards-close"><i class="tbfa">&#xe606;</i></span></div>
+<div class="karbar karbar-rb"><ul><li class="karbar-totop"><a rel="nofollow" href="javascript:(TBUI.scrollTo());"><i class="tbfa">&#xe613;</i><span>回顶部</span></a></li><li class="karbar-qrcode"><a rel="nofollow" href="javascript:;"><i class="tbfa">&#xe61e;</i><span>关注微信</span></a><span class="karbar-qrcode-wrap">123<br><span data-id="123" class="copy-wechat-number">复制微信号</span><img src="http://tu.yedimifeng.com/images/2022/08/13/3d2e8b6a1e5c6fddf074f0dd73a4b2b9.jpg"><span class="-close"><i class="tbfa">&#xe606;</i></span></span></li></ul></div>
+<div class="sign">
+		<div class="sign-mask"></div>
+		<div class="sign-tips"></div>
+		<form class="-in">
+			<h4><small class="signup-loader">切换注册</small>登录</h4>
+			<div class="-item">
+				<label>用户名或邮箱</label>
+				<input type="text" name="username" class="ipt" placeholder="用户名或邮箱">
+			</div>
+			<div class="-item">
+				<a href="https://www.mfrjz.com/resetpassword">找回密码</a>
+				<label>密码</label>
+				<input type="password" name="password" class="ipt" placeholder="登录密码">
+			</div>
+			<div class="sign-submit">
+				<input type="button" class="btn btn-primary btn-block signinsubmit-loader" name="submit" value="登录" id="site_login">
+				<input type="hidden" name="action" value="signin">
+				<label><input type="checkbox" checked="checked" name="remember" value="forever">记住我</label>
+			</div>
+		</form>
+		<form class="-up">
+			<h4><small class="signin-loader">切换登录</small>注册</h4>
+			<div class="-item">
+				<label>用户名</label>
+				<input type="text" name="name" class="ipt" placeholder="设置用户名">
+			</div>
+			<div class="-item">
+				<label>邮箱</label>
+				<input type="email" name="email" class="ipt" placeholder="邮箱">
+			</div>
+			<div class="-item -item-yzm">
+				<label>邮箱验证码</label>
+				<input type="text" name="captcha" class="ipt" placeholder="验证码">
+				<input type="button" class="btn btn-default signcaptcha-loader" value="获取验证码">
+			</div>
+			<div class="-item">
+				<label>设置密码</label>
+				<input type="password" name="password" class="ipt" placeholder="设置6位以上的密码">
+			</div>
+			<div class="sign-submit">
+				<input type="button" class="btn btn-primary btn-block signupsubmit-loader" name="submit" value="快速注册" id="site_register">
+				<input type="hidden" name="action" value="signup">
+			</div>
+		</form>
+	</div>
+<script>window.TBUI={"www":"https:\/\/www.mfrjz.com","uri":"https:\/\/www.mfrjz.com\/wp-content\/themes\/dux","ajaxurl":"https:\/\/www.mfrjz.com\/wp-admin\/admin-ajax.php","ver":"9.6","roll":"1 2","copyoff":0,"ajaxpager":"0","fullimage":"1","captcha":0,"captcha_comment":0,"captcha_login":1,"captcha_register":1,"table_scroll_m":1,"table_scroll_w":"800","pre_color":1,"pre_copy":1,"lang":{"copy":"\u590d\u5236","copy_success":"\u5df2\u590d\u5236","comment_loading":"\u8bc4\u8bba\u63d0\u4ea4\u4e2d...","comment_cancel_edit":"\u53d6\u6d88\u7f16\u8f91","loadmore":"\u52a0\u8f7d\u66f4\u591a","like_login":"\u70b9\u8d5e\u8bf7\u5148\u767b\u5f55","liked":"\u4f60\u5df2\u8d5e\uff01","delete_post":"\u786e\u5b9a\u5220\u9664\u8fd9\u4e2a\u6587\u7ae0\u5417\uff1f","read_post_all":"\u70b9\u51fb\u9605\u8bfb\u4f59\u4e0b\u5168\u6587","copy_wechat":"\u5fae\u4fe1\u53f7\u5df2\u590d\u5236","sign_password_less":"\u5bc6\u7801\u592a\u77ed\uff0c\u81f3\u5c116\u4f4d","sign_username_none":"\u7528\u6237\u540d\u4e0d\u80fd\u4e3a\u7a7a","sign_email_error":"\u90ae\u7bb1\u683c\u5f0f\u9519\u8bef","sign_vcode_loading":"\u9a8c\u8bc1\u7801\u83b7\u53d6\u4e2d","sign_vcode_new":" \u79d2\u91cd\u65b0\u83b7\u53d6"},"turnstile_key":""}</script>
+<script type="speculationrules">
+{"prefetch":[{"source":"document","where":{"and":[{"href_matches":"/*"},{"not":{"href_matches":["/wp-*.php","/wp-admin/*","/wp-content/uploads/*","/wp-content/*","/wp-content/plugins/*","/wp-content/themes/dux/*","/*\\?(.+)"]}},{"not":{"selector_matches":"a[rel~=\"nofollow\"]"}},{"not":{"selector_matches":".no-prefetch, .no-prefetch a"}}]},"eagerness":"conservative"}]}
+</script>
+<script type="text/javascript" src="https://www.mfrjz.com/wp-content/themes/dux/assets/js/libs/jquery.min.js?ver=9.6" id="jquery-js"></script>
+<script type="text/javascript" src="https://www.mfrjz.com/wp-content/themes/dux/assets/js/loader.js?ver=9.6" id="loader-js"></script>
+<script defer type="text/javascript" src="https://www.mfrjz.com/wp-content/plugins/akismet/_inc/akismet-frontend.js?ver=1704837122" id="akismet-frontend-js"></script>
+</body>
+</html>

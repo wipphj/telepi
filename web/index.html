@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f4f0">
+  <title>telepi</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div id="login" class="login">
+    <div class="login-card">
+      <div class="login-logo">π</div>
+      <h1>telepi</h1>
+      <p class="login-sub">输入 Web Token 登录（见服务器 <code>.env</code> 中的 <code>WEB_TOKEN</code>）</p>
+      <form id="login-form">
+        <input id="login-token" type="password" autocomplete="current-password" placeholder="Web Token" required>
+        <button type="submit">登录</button>
+      </form>
+      <div id="login-error" class="login-error"></div>
+    </div>
+  </div>
+
+  <div id="app" class="app hidden">
+    <div id="overlay" class="overlay"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="历史会话">
+      <div class="sidebar-head">
+        <div class="brand"><span class="brand-mark">π</span> telepi</div>
+        <button id="sidebar-close" class="icon-btn" title="关闭侧栏">✕</button>
+      </div>
+      <button id="new-session" class="primary-btn">＋ 新建会话</button>
+      <div class="search-wrap">
+        <input id="session-search" type="search" placeholder="搜索历史会话…" autocomplete="off">
+      </div>
+      <div class="section-label">历史会话</div>
+      <div id="session-list" class="session-list"></div>
+      <div class="section-label sched-label">定时提醒</div>
+      <div id="schedule-list" class="schedule-list"></div>
+      <div class="sidebar-foot">
+        <span id="conn-dot" class="conn-dot" title="连接状态"></span>
+        <span id="conn-text">连接中…</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <button id="menu-btn" class="icon-btn" title="历史会话">☰</button>
+        <div class="topbar-info">
+          <div id="session-title" class="session-title">加载中…</div>
+          <div id="session-meta" class="session-meta"></div>
+        </div>
+        <div class="topbar-right">
+          <div id="day-cost" class="day-cost" title="今日累计费用">今日 ¥0.0000</div>
+          <div id="running-pill" class="running-pill hidden"><span class="spinner"></span>运行中</div>
+          <button id="stop-btn" class="stop-btn hidden" title="中断当前任务">停止</button>
+        </div>
+      </header>
+
+      <section id="chat" class="chat" aria-live="polite"></section>
+
+      <div id="approvals" class="approvals"></div>
+
+      <footer class="composer">
+        <div id="cmd-menu" class="cmd-menu hidden"></div>
+        <div id="image-preview" class="image-preview hidden"></div>
+        <div class="composer-row">
+          <label class="icon-btn attach-btn" title="添加图片">
+            📎
+            <input id="file-input" type="file" accept="image/*" multiple hidden>
+          </label>
+          <textarea id="prompt-input" rows="1" placeholder="发送消息..."></textarea>
+          <button id="send-btn" class="send-btn" title="发送">发送</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1359 @@
+(() => {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    login: $('login'),
+    loginForm: $('login-form'),
+    loginToken: $('login-token'),
+    loginError: $('login-error'),
+    app: $('app'),
+    sidebar: $('sidebar'),
+    overlay: $('overlay'),
+    menuBtn: $('menu-btn'),
+    sidebarClose: $('sidebar-close'),
+    newSession: $('new-session'),
+    search: $('session-search'),
+    sessionList: $('session-list'),
+    scheduleList: $('schedule-list'),
+    connDot: $('conn-dot'),
+    connText: $('conn-text'),
+    sessionTitle: $('session-title'),
+    sessionMeta: $('session-meta'),
+    dayCost: $('day-cost'),
+    runningPill: $('running-pill'),
+    stopBtn: $('stop-btn'),
+    chat: $('chat'),
+    approvals: $('approvals'),
+    cmdMenu: $('cmd-menu'),
+    imagePreview: $('image-preview'),
+    fileInput: $('file-input'),
+    promptInput: $('prompt-input'),
+    sendBtn: $('send-btn'),
+    toast: $('toast'),
+  };
+
+  const state = {
+    token: '',
+    sessions: [],
+    schedules: [],
+    messages: [],
+    activeFile: null,
+    running: false,
+    dayCost: null,
+    model: null,
+    approvals: [],
+    live: new Map(), // turnId -> { row, bubble, textEl, thinkingEl, thinkingBody, text, thinking }
+    pendingImages: [], // [{data,mimeType,name}]
+    optimistic: null, // {text, imageCount}
+    es: null,
+    search: '',
+    toastTimer: null,
+    cmdItems: [],
+    cmdIndex: 0,
+    cmdOpen: false,
+    seenCommandIds: new Set(),
+    sseOpenedOnce: false,
+  };
+
+  const COMMANDS = [
+    { cmd: '/new', desc: '开启全新会话（旧会话存档）' },
+    { cmd: '/compress', desc: '手动压缩上下文' },
+    { cmd: '/model', desc: '查看/切换模型（如 /model amd）', needsArg: true },
+    { cmd: '/status', desc: '查看会话状态与系统负载' },
+    { cmd: '/schedule', desc: '查看/管理定时提醒（list/cancel/enable/disable）', needsArg: true },
+    { cmd: '/session', desc: '显示当前会话文件与 ID' },
+    { cmd: '/stop', desc: '中断当前任务' },
+  ];
+
+  // ---------------------------------------------------------------------------
+  // 基础工具
+  // ---------------------------------------------------------------------------
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatCny(n) {
+    const v = Number(n) || 0;
+    return `¥${v >= 100 ? v.toFixed(2) : v.toFixed(4)}`;
+  }
+
+  function formatTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function formatFullTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function toast(text, ms = 2600) {
+    els.toast.textContent = text;
+    els.toast.classList.remove('hidden');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => els.toast.classList.add('hidden'), ms);
+  }
+
+  function openSidebar() {
+    els.sidebar.classList.add('open');
+    els.overlay.classList.add('open');
+    refreshSessions();
+    refreshSchedules();
+  }
+  function closeSidebar() {
+    els.sidebar.classList.remove('open');
+    els.overlay.classList.remove('open');
+  }
+
+  // ---------------------------------------------------------------------------
+  // Markdown 轻量渲染（无外部依赖；先转义再格式化，链接仅允许 http/https）
+  // ---------------------------------------------------------------------------
+  function renderInline(text) {
+    let out = escapeHtml(text);
+    // 行内代码先占位，避免内部再解析
+    const codeSpans = [];
+    out = out.replace(/`([^`\n]+)`/g, (_m, code) => {
+      codeSpans.push(code);
+      return `\u0000CODE${codeSpans.length - 1}\u0000`;
+    });
+    out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label, url) => {
+      return `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    });
+    out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    out = out.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+    out = out.replace(/~~([^~\n]+)~~/g, '<del>$1</del>');
+    out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+    out = out.replace(/\u0000CODE(\d+)\u0000/g, (_m, i) => `<code>${codeSpans[Number(i)] ?? ''}</code>`);
+    return out;
+  }
+
+  function renderMarkdown(src) {
+    const text = String(src ?? '').replace(/\r\n?/g, '\n');
+    const lines = text.split('\n');
+    const html = [];
+    let inCode = false;
+    let codeLines = [];
+    let para = [];
+    let listType = null;
+    let listItems = [];
+    let quoteLines = [];
+
+    const flushPara = () => {
+      if (para.length) {
+        html.push(`<p>${para.map(renderInline).join('<br>')}</p>`);
+        para = [];
+      }
+    };
+    const flushList = () => {
+      if (listType && listItems.length) {
+        html.push(`<${listType}>${listItems.map((it) => `<li>${renderInline(it)}</li>`).join('')}</${listType}>`);
+      }
+      listType = null;
+      listItems = [];
+    };
+    const flushQuote = () => {
+      if (quoteLines.length) {
+        html.push(`<blockquote>${quoteLines.map(renderInline).join('<br>')}</blockquote>`);
+        quoteLines = [];
+      }
+    };
+    const flushAll = () => {
+      flushPara();
+      flushList();
+      flushQuote();
+    };
+
+    const splitTableRow = (line) => {
+      let t = line.trim();
+      if (t.startsWith('|')) t = t.slice(1);
+      if (t.endsWith('|')) t = t.slice(0, -1);
+      return t.split('|').map((cell) => cell.trim());
+    };
+    const parseTableAlign = (line) => {
+      if (!line.includes('-')) return null;
+      const cells = splitTableRow(line);
+      if (cells.length === 0) return null;
+      const aligns = [];
+      for (const raw of cells) {
+        const c = raw.replace(/\s+/g, '');
+        if (!/^:?-{3,}:?$/.test(c)) return null;
+        if (c.startsWith(':') && c.endsWith(':')) aligns.push('center');
+        else if (c.endsWith(':')) aligns.push('right');
+        else aligns.push('left');
+      }
+      return aligns;
+    };
+    const renderTable = (headers, aligns, rows) => {
+      const cls = (idx) => (aligns[idx] === 'center' ? ' class="align-center"' : aligns[idx] === 'right' ? ' class="align-right"' : '');
+      const head = headers.map((h, idx) => `<th${cls(idx)}>${renderInline(h)}</th>`).join('');
+      const body = rows
+        .map((row) => {
+          const cells = headers
+            .map((_, idx) => `<td${cls(idx)}>${renderInline(row[idx] ?? '')}</td>`)
+            .join('');
+          return `<tr>${cells}</tr>`;
+        })
+        .join('');
+      return `<div class="table-wrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+    };
+
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      if (/^\s*```/.test(line)) {
+        if (!inCode) {
+          flushAll();
+          inCode = true;
+          codeLines = [];
+        } else {
+          html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+          inCode = false;
+          codeLines = [];
+        }
+        continue;
+      }
+      if (inCode) {
+        codeLines.push(line);
+        continue;
+      }
+      if (/^\s*$/.test(line)) {
+        flushAll();
+        continue;
+      }
+      const heading = /^(#{1,4})\s+(.*)$/.exec(line);
+      if (heading) {
+        flushAll();
+        const level = heading[1].length;
+        html.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+        continue;
+      }
+      if (/^\s*(?:---+|\*\*\*+|___+)\s*$/.test(line)) {
+        flushAll();
+        html.push('<hr>');
+        continue;
+      }
+      // GFM 表格：当前行含 | 且下一行是 |---|:---:| 分隔行
+      if (line.includes('|') && li + 1 < lines.length) {
+        const aligns = parseTableAlign(lines[li + 1]);
+        const headers = aligns ? splitTableRow(line) : [];
+        if (aligns && headers.length === aligns.length) {
+          flushAll();
+          const rows = [];
+          let j = li + 2;
+          while (j < lines.length && lines[j].trim() && lines[j].includes('|')) {
+            rows.push(splitTableRow(lines[j]));
+            j++;
+          }
+          html.push(renderTable(headers, aligns, rows));
+          li = j - 1;
+          continue;
+        }
+      }
+      const quote = /^\s*>\s?(.*)$/.exec(line);
+      if (quote) {
+        flushPara();
+        flushList();
+        quoteLines.push(quote[1]);
+        continue;
+      }
+      const ul = /^\s*[-*+]\s+(.*)$/.exec(line);
+      if (ul) {
+        flushPara();
+        flushQuote();
+        if (listType !== 'ul') {
+          flushList();
+          listType = 'ul';
+        }
+        listItems.push(ul[1]);
+        continue;
+      }
+      const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (ol) {
+        flushPara();
+        flushQuote();
+        if (listType !== 'ol') {
+          flushList();
+          listType = 'ol';
+        }
+        listItems.push(ol[1]);
+        continue;
+      }
+      flushList();
+      flushQuote();
+      para.push(line);
+    }
+    if (inCode) html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+    flushAll();
+    return html.join('');
+  }
+
+  // ---------------------------------------------------------------------------
+  // API / 登录
+  // ---------------------------------------------------------------------------
+  class ApiError extends Error {
+    constructor(message, status) {
+      super(message);
+      this.status = status;
+    }
+  }
+
+  async function api(path, options = {}) {
+    const headers = Object.assign({}, options.headers || {});
+    headers.Authorization = `Bearer ${state.token}`;
+    if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+    const res = await fetch(path, Object.assign({}, options, { headers }));
+    let data = null;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+    if (res.status === 401) {
+      logout('登录已失效，请重新输入 token');
+      throw new ApiError('未授权', 401);
+    }
+    if (!res.ok || (data && data.ok === false)) {
+      throw new ApiError((data && data.error) || `请求失败（HTTP ${res.status}）`, res.status);
+    }
+    return data;
+  }
+
+  function logout(message) {
+    state.token = '';
+    localStorage.removeItem('telepi_token');
+    if (state.es) {
+      state.es.close();
+      state.es = null;
+    }
+    els.app.classList.add('hidden');
+    els.login.classList.remove('hidden');
+    els.loginError.textContent = message || '';
+    els.loginToken.value = '';
+    els.loginToken.focus();
+  }
+
+  async function login(token) {
+    state.token = token.trim();
+    if (!state.token) return;
+    els.loginError.textContent = '';
+    try {
+      await api('/api/state');
+      localStorage.setItem('telepi_token', state.token);
+      els.login.classList.add('hidden');
+      els.app.classList.remove('hidden');
+      await bootstrap();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        els.loginError.textContent = 'token 不正确';
+      } else {
+        els.loginError.textContent = err.message || '连接失败';
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 状态 & 数据加载
+  // ---------------------------------------------------------------------------
+  function applyState(s) {
+    if (!s) return;
+    state.running = Boolean(s.running);
+    state.activeFile = s.activeFile || null;
+    state.dayCost = s.dayCost || null;
+    state.model = s.session && s.session.model ? s.session.model : null;
+    if (Array.isArray(s.approvals)) {
+      state.approvals = s.approvals;
+    }
+    if (Array.isArray(s.schedules)) {
+      state.schedules = s.schedules;
+    }
+    if (state.activeFile) {
+      const current = state.sessions.find((x) => x.file === state.activeFile);
+      els.sessionTitle.textContent = current ? current.summary : (state.activeFile.split('/').pop() || '当前会话');
+    }
+    const metaParts = [];
+    if (state.model) metaParts.push(`${state.model.provider}/${state.model.id}`);
+    if (s.session && typeof s.session.messageCount === 'number') metaParts.push(`${s.session.messageCount} 条消息`);
+    if (state.activeFile) metaParts.push(state.activeFile.split('/').pop());
+    els.sessionMeta.textContent = metaParts.join(' · ');
+    els.dayCost.textContent = `今日 ${formatCny(state.dayCost ? state.dayCost.cny : 0)}`;
+    els.runningPill.classList.toggle('hidden', !state.running);
+    els.stopBtn.classList.toggle('hidden', !state.running);
+    renderApprovals();
+  }
+
+  async function refreshState() {
+    const s = await api('/api/state');
+    applyState(s);
+    return s;
+  }
+
+  async function refreshSessions() {
+    const data = await api('/api/sessions');
+    state.sessions = data.sessions || [];
+    state.activeFile = data.activeFile || state.activeFile;
+    renderSessions();
+    if (state.activeFile) {
+      const cur = state.sessions.find((x) => x.file === state.activeFile);
+      if (cur) els.sessionTitle.textContent = cur.summary;
+    }
+  }
+
+  async function refreshSchedules() {
+    const data = await api('/api/schedules');
+    state.schedules = data.jobs || [];
+    renderSchedules();
+  }
+
+  async function loadMessages(file) {
+    const query = file ? `?file=${encodeURIComponent(file.split('/').pop())}` : '';
+    const data = await api(`/api/messages${query}`);
+    if (data.dayCost) state.dayCost = data.dayCost;
+    els.dayCost.textContent = `今日 ${formatCny(state.dayCost ? state.dayCost.cny : 0)}`;
+    if (file && file !== state.activeFile) {
+      // 查看历史只读；当前实现切会话才设置 active，这里不会发生
+    } else {
+      state.messages = data.messages || [];
+      renderMessages();
+    }
+  }
+
+  async function refreshAll() {
+    const s = await refreshState();
+    await Promise.all([refreshSessions(), refreshSchedules()]);
+    applyState(s);
+    await loadMessages(null);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 渲染：会话 / 定时提醒 / 审批 / 消息
+  // ---------------------------------------------------------------------------
+  function renderSessions() {
+    const q = state.search.trim().toLowerCase();
+    const list = state.sessions.filter((s) => {
+      if (!q) return true;
+      return (
+        (s.summary || '').toLowerCase().includes(q) ||
+        (s.id || '').toLowerCase().includes(q) ||
+        (s.fileName || '').toLowerCase().includes(q)
+      );
+    });
+    els.sessionList.innerHTML = '';
+    if (list.length === 0) {
+      const div = document.createElement('div');
+      div.className = 'empty-hint';
+      div.style.cssText = 'padding:12px 6px;color:var(--ink-3);font-size:13px';
+      div.textContent = q ? '没有匹配的会话' : '暂无历史会话';
+      els.sessionList.appendChild(div);
+      return;
+    }
+    for (const s of list) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `session-item${s.active ? ' active' : ''}`;
+      const summary = document.createElement('div');
+      summary.className = 's-summary';
+      summary.textContent = s.summary || '(空会话)';
+      const meta = document.createElement('div');
+      meta.className = 's-meta';
+      const time = document.createElement('span');
+      time.textContent = formatTime(s.updatedAt);
+      const count = document.createElement('span');
+      count.textContent = `${s.messageCount} 条`;
+      meta.appendChild(time);
+      meta.appendChild(count);
+      if (s.active) {
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = '当前';
+        meta.appendChild(badge);
+      }
+      btn.appendChild(summary);
+      btn.appendChild(meta);
+      btn.title = `${s.summary || ''}\n${s.fileName || ''}`;
+      btn.addEventListener('click', () => switchSession(s));
+      els.sessionList.appendChild(btn);
+    }
+  }
+
+  function renderSchedules() {
+    els.scheduleList.innerHTML = '';
+    if (!state.schedules.length) {
+      const div = document.createElement('div');
+      div.style.cssText = 'padding:8px 6px;color:var(--ink-3);font-size:12px';
+      div.textContent = '暂无定时提醒';
+      els.scheduleList.appendChild(div);
+      return;
+    }
+    for (const job of state.schedules) {
+      const item = document.createElement('div');
+      item.className = `schedule-item${job.enabled ? '' : ' disabled'}`;
+      const text = document.createElement('div');
+      text.className = 'sch-text';
+      text.textContent = `⏰ ${job.text}`;
+      const meta = document.createElement('div');
+      meta.className = 'sch-meta';
+      const next = job.nextRunAt ? formatFullTime(job.nextRunAt) : '已结束';
+      meta.textContent = `${job.type} · ${job.schedule} · 下次 ${next}`;
+      const actions = document.createElement('div');
+      actions.className = 'schedule-actions';
+      if (job.type !== 'once' || job.enabled) {
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.textContent = job.enabled ? '停用' : '启用';
+        toggle.addEventListener('click', () =>
+          scheduleAction(job.enabled ? 'disable' : 'enable', job.id)
+        );
+        actions.appendChild(toggle);
+      }
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.textContent = '删除';
+      del.addEventListener('click', () => {
+        if (confirm(`删除定时提醒「${job.text}」？`)) scheduleAction('remove', job.id);
+      });
+      actions.appendChild(del);
+      item.appendChild(text);
+      item.appendChild(meta);
+      item.appendChild(actions);
+      els.scheduleList.appendChild(item);
+    }
+  }
+
+  async function scheduleAction(action, id) {
+    try {
+      const data = await api('/api/schedules', {
+        method: 'POST',
+        body: JSON.stringify({ action, id }),
+      });
+      if (Array.isArray(data.jobs)) state.schedules = data.jobs;
+      renderSchedules();
+      toast('已更新定时提醒');
+    } catch (err) {
+      toast(err.message || '操作失败');
+    }
+  }
+
+  function renderApprovals() {
+    els.approvals.innerHTML = '';
+    for (const ap of state.approvals) {
+      const card = document.createElement('div');
+      card.className = 'approval-card';
+      const title = document.createElement('div');
+      title.className = 'approval-title';
+      title.textContent = `⚠️ 需要确认：${ap.toolName}`;
+      const reason = document.createElement('div');
+      reason.className = 'approval-reason';
+      reason.textContent = ap.reason || '';
+      const preview = document.createElement('div');
+      preview.className = 'approval-preview';
+      preview.textContent = ap.preview || '';
+      const actions = document.createElement('div');
+      actions.className = 'approval-actions';
+      const allow = document.createElement('button');
+      allow.type = 'button';
+      allow.className = 'btn-allow';
+      allow.textContent = '允许';
+      allow.addEventListener('click', () => resolveApproval(ap.id, true));
+      const deny = document.createElement('button');
+      deny.type = 'button';
+      deny.className = 'btn-deny';
+      deny.textContent = '拒绝';
+      deny.addEventListener('click', () => resolveApproval(ap.id, false));
+      actions.appendChild(allow);
+      actions.appendChild(deny);
+      card.appendChild(title);
+      card.appendChild(reason);
+      card.appendChild(preview);
+      card.appendChild(actions);
+      els.approvals.appendChild(card);
+    }
+  }
+
+  async function resolveApproval(id, approve) {
+    try {
+      await api('/api/approval', {
+        method: 'POST',
+        body: JSON.stringify({ id, approve }),
+      });
+      state.approvals = state.approvals.filter((a) => a.id !== id);
+      renderApprovals();
+    } catch (err) {
+      toast(err.message || '审批失败');
+    }
+  }
+
+  function buildImagesHtml(images) {
+    if (!Array.isArray(images) || images.length === 0) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'msg-images';
+    for (const img of images) {
+      const el = document.createElement('img');
+      el.src = `data:${img.mimeType || 'image/png'};base64,${img.data}`;
+      el.alt = '图片';
+      el.addEventListener('click', () => window.open(el.src, '_blank', 'noopener'));
+      wrap.appendChild(el);
+    }
+    return wrap;
+  }
+
+  function createMessageRow(role, opts = {}) {
+    const row = document.createElement('div');
+    row.className = `msg-row ${role}`;
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    row.appendChild(bubble);
+    const time = document.createElement('div');
+    time.className = 'msg-time';
+    if (opts.timestamp) time.textContent = formatTime(opts.timestamp);
+    row.appendChild(time);
+    return { row, bubble, time };
+  }
+
+  function appendUserMessage(msg) {
+    const { row, bubble, time } = createMessageRow('user', { timestamp: msg.timestamp });
+    const textEl = document.createElement('div');
+    textEl.textContent = msg.text || '';
+    bubble.appendChild(textEl);
+    const imagesEl = buildImagesHtml(msg.images);
+    if (imagesEl) bubble.appendChild(imagesEl);
+    els.chat.appendChild(row);
+    scrollToBottom();
+  }
+
+  function appendAssistantMessage(msg) {
+    const { row, bubble, time } = createMessageRow('assistant', { timestamp: msg.timestamp });
+    if (msg.thinking) {
+      const details = document.createElement('details');
+      details.className = 'thinking-details';
+      const summary = document.createElement('summary');
+      summary.textContent = '思考过程';
+      const body = document.createElement('div');
+      body.className = 'thinking-body';
+      body.textContent = msg.thinking;
+      details.appendChild(summary);
+      details.appendChild(body);
+      bubble.appendChild(details);
+    }
+    if (Array.isArray(msg.toolCalls) && msg.toolCalls.length) {
+      const details = document.createElement('details');
+      details.className = 'thinking-details tool-details';
+      const summary = document.createElement('summary');
+      summary.textContent = `🔧 工具调用（${msg.toolCalls.length}）`;
+      const tools = document.createElement('div');
+      tools.className = 'tool-calls';
+      for (const tc of msg.toolCalls) {
+        const line = document.createElement('div');
+        line.className = 'tool-call';
+        line.innerHTML = `<b>${escapeHtml(tc.name)}</b> ${escapeHtml(tc.summary || '')}`;
+        tools.appendChild(line);
+      }
+      details.appendChild(summary);
+      details.appendChild(tools);
+      bubble.appendChild(details);
+    }
+    const content = document.createElement('div');
+    content.className = 'md';
+    const hasText = Boolean((msg.text || '').trim());
+    if (msg.error) {
+      content.innerHTML = `<p class="msg-error">❌ ${escapeHtml(msg.error)}</p>`;
+      bubble.appendChild(content);
+    } else if (msg.aborted) {
+      content.innerHTML = '<p>⏹ 已中断</p>';
+      bubble.appendChild(content);
+    } else if (hasText) {
+      content.innerHTML = renderMarkdown(msg.text);
+      bubble.appendChild(content);
+    } else if (!Array.isArray(msg.toolCalls) || msg.toolCalls.length === 0) {
+      content.innerHTML = renderMarkdown('（完成，无文本输出）');
+      bubble.appendChild(content);
+    }
+    if (msg.footer || msg.turnCost) {
+      bubble.appendChild(createCostFooterElement(msg.footer || '', msg.turnCost));
+    }
+    els.chat.appendChild(row);
+    scrollToBottom();
+  }
+
+  function renderCommandEntry(entry) {
+    if (!entry || !entry.id) return;
+    if (state.seenCommandIds.has(entry.id)) return;
+    if (entry.sessionFile && state.activeFile && entry.sessionFile !== state.activeFile) return;
+    state.seenCommandIds.add(entry.id);
+    removeEmptyState();
+    appendUserMessage({ text: entry.text || '', timestamp: entry.timestamp || Date.now(), images: [] });
+    appendAssistantMessage({ text: entry.output || '', timestamp: (entry.timestamp || Date.now()) + 1 });
+  }
+
+  function turnCostFooter(turnCost, dayCost) {
+    if (!turnCost) return '';
+    const est = turnCost.estimatedCny > 0;
+    const turnStr = `${est ? '≈' : ''}${formatCny(turnCost.cny)}${est ? (turnCost.exactCny > 0 ? '（含估算）' : '（估算）') : ''}`;
+    const dayStr = dayCost ? `${formatCny(dayCost.cny)}${dayCost.estimatedCny > 0 ? '（含估算）' : ''}` : '';
+    return dayStr ? `💰 本次 ${turnStr} · 今日 ${dayStr}` : `💰 本次 ${turnStr}`;
+  }
+
+  function fmtTokens(n) {
+    const v = Number(n) || 0;
+    if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+    if (v >= 1_000) return `${(v / 1_000).toFixed(1)}k`;
+    return String(v);
+  }
+
+  function formatTurnTokens(cost) {
+    if (!cost) return '';
+    const input = Number(cost.input) || 0;
+    const output = Number(cost.output) || 0;
+    const cacheRead = Number(cost.cacheRead) || 0;
+    const totalIn = input + cacheRead;
+    const hitRate = totalIn > 0 ? (cacheRead / totalIn) * 100 : 0;
+    const hit = cacheRead > 0 ? `命中 ${fmtTokens(cacheRead)} (${hitRate.toFixed(1)}%)` : '命中 0';
+    return `输入 ${fmtTokens(input)} · 输出 ${fmtTokens(output)} · ${hit}`;
+  }
+
+  function createCostFooterElement(priceText, cost) {
+    const el = document.createElement('div');
+    el.className = 'cost-footer';
+    const price = document.createElement('span');
+    price.className = 'cost-price';
+    price.textContent = priceText || '';
+    el.appendChild(price);
+    const tokensText = formatTurnTokens(cost);
+    if (tokensText) {
+      const tokens = document.createElement('span');
+      tokens.className = 'cost-tokens';
+      tokens.textContent = tokensText;
+      el.appendChild(tokens);
+    }
+    return el;
+  }
+
+  function mergeConsecutiveAssistants(messages) {
+    const merged = [];
+    for (const msg of messages) {
+      const prev = merged[merged.length - 1];
+      if (msg.role === 'assistant' && prev && prev.role === 'assistant') {
+        const joinText = (a, b) => {
+          const left = (a || '').trim();
+          const right = (b || '').trim();
+          if (!left) return right;
+          if (!right) return left;
+          return `${left}\n\n${right}`;
+        };
+        prev.text = joinText(prev.text, msg.text);
+        if (msg.thinking) prev.thinking = joinText(prev.thinking, msg.thinking);
+        if (Array.isArray(msg.toolCalls) && msg.toolCalls.length) {
+          prev.toolCalls = [...(prev.toolCalls || []), ...msg.toolCalls];
+        }
+        prev.timestamp = msg.timestamp || prev.timestamp;
+        prev.footer = msg.footer || prev.footer;
+        prev.turnCost = msg.turnCost || prev.turnCost;
+      } else {
+        merged.push(
+          Object.assign({}, msg, {
+            toolCalls: Array.isArray(msg.toolCalls) ? [...msg.toolCalls] : undefined,
+          })
+        );
+      }
+    }
+    return merged;
+  }
+
+  function renderMessages() {
+    els.chat.innerHTML = '';
+    state.live.clear();
+    if (!state.messages.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.innerHTML = '<div class="big">💬</div><div>发送一条消息开始对话</div>';
+      els.chat.appendChild(empty);
+      return;
+    }
+    for (const msg of mergeConsecutiveAssistants(state.messages)) {
+      if (msg.role === 'user') {
+        appendUserMessage(msg);
+      } else {
+        appendAssistantMessage({
+          text: msg.text,
+          thinking: msg.thinking,
+          toolCalls: msg.toolCalls,
+          timestamp: msg.timestamp,
+          footer: msg.footer || turnCostFooter(msg.turnCost, state.dayCost),
+          turnCost: msg.turnCost,
+        });
+      }
+    }
+    scrollToBottom();
+  }
+
+  function scrollToBottom() {
+    requestAnimationFrame(() => {
+      els.chat.scrollTop = els.chat.scrollHeight;
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // 实时流式消息
+  // ---------------------------------------------------------------------------
+  function removeEmptyState() {
+    const empty = els.chat.querySelector('.empty-state');
+    if (empty) empty.remove();
+  }
+
+  function ensureLive(turnId, timestamp) {
+    let live = state.live.get(turnId);
+    if (live) return live;
+    removeEmptyState();
+    const { row, bubble, time } = createMessageRow('assistant', { timestamp: timestamp || Date.now() });
+    const thinkingDetails = document.createElement('details');
+    thinkingDetails.className = 'thinking-details hidden';
+    const summary = document.createElement('summary');
+    summary.textContent = '思考过程';
+    const thinkingBody = document.createElement('div');
+    thinkingBody.className = 'thinking-body';
+    thinkingDetails.appendChild(summary);
+    thinkingDetails.appendChild(thinkingBody);
+    const textEl = document.createElement('div');
+    textEl.className = 'md md-stream';
+    const cursor = document.createElement('span');
+    cursor.textContent = ' ▌';
+    textEl.appendChild(cursor);
+    bubble.appendChild(thinkingDetails);
+    bubble.appendChild(textEl);
+    els.chat.appendChild(row);
+    live = {
+      row,
+      bubble,
+      time,
+      thinkingDetails,
+      thinkingBody,
+      textEl,
+      text: '',
+      thinking: '',
+      timestamp: timestamp || Date.now(),
+    };
+    state.live.set(turnId, live);
+    scrollToBottom();
+    return live;
+  }
+
+  function handleEvent(ev) {
+    switch (ev.type) {
+      case 'state': {
+        applyState(ev.state);
+        break;
+      }
+      case 'user_message': {
+        removeEmptyState();
+        const pending = state.optimistic;
+        if (pending && pending.text === ev.text) {
+          state.optimistic = null;
+        } else {
+          appendUserMessage({
+            text: ev.text,
+            timestamp: ev.timestamp,
+            images: [],
+          });
+        }
+        scrollToBottom();
+        break;
+      }
+      case 'delta': {
+        const live = ensureLive(ev.turnId);
+        if (ev.kind === 'text') {
+          live.text += ev.delta || '';
+          live.textEl.textContent = live.text;
+          const cursor = document.createElement('span');
+          cursor.textContent = ' ▌';
+          live.textEl.appendChild(cursor);
+        } else if (ev.kind === 'thinking') {
+          live.thinking += ev.delta || '';
+          live.thinkingDetails.classList.remove('hidden');
+          live.thinkingBody.textContent = live.thinking;
+        }
+        scrollToBottom();
+        break;
+      }
+      case 'turn_finished': {
+        const live = state.live.get(ev.turnId);
+        if (live) {
+          state.live.delete(ev.turnId);
+          live.textEl.textContent = '';
+          live.textEl.className = 'md';
+          if (ev.thinking) {
+            live.thinkingDetails.classList.remove('hidden');
+            live.thinkingBody.textContent = ev.thinking;
+          }
+          if (ev.error) {
+            live.textEl.innerHTML = `<p class="msg-error">❌ ${escapeHtml(ev.error)}</p>`;
+          } else if (ev.aborted) {
+            live.textEl.innerHTML = '<p>⏹ 已中断</p>';
+          } else {
+            live.textEl.innerHTML = renderMarkdown(ev.text || '（完成，无文本输出）');
+          }
+          if (ev.footer || ev.cost) {
+            live.bubble.appendChild(createCostFooterElement(ev.footer || '', ev.cost));
+          }
+          live.time.textContent = formatTime(ev.timestamp || Date.now());
+        } else {
+          appendAssistantMessage({
+            text: ev.text,
+            thinking: ev.thinking,
+            aborted: ev.aborted,
+            error: ev.error,
+            footer: ev.footer,
+            turnCost: ev.cost,
+            timestamp: ev.timestamp,
+          });
+        }
+        scrollToBottom();
+        refreshState()
+          .then(() => refreshSessions())
+          .catch(() => {});
+        break;
+      }
+      case 'session_changed': {
+        refreshAll().catch(() => {});
+        break;
+      }
+      case 'approval_requested': {
+        if (ev.approval) {
+          state.approvals = state.approvals.filter((a) => a.id !== ev.approval.id);
+          state.approvals.push(ev.approval);
+          renderApprovals();
+          toast(`⚠️ 工具 ${ev.approval.toolName} 等待确认`, 4000);
+        }
+        break;
+      }
+      case 'approval_decided': {
+        state.approvals = state.approvals.filter((a) => a.id !== ev.id);
+        renderApprovals();
+        break;
+      }
+      case 'schedule_changed': {
+        refreshSchedules().catch(() => {});
+        break;
+      }
+      case 'command_executed': {
+        if (ev.entry) renderCommandEntry(ev.entry);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function connectSSE() {
+    if (state.es) state.es.close();
+    const url = `/api/events?token=${encodeURIComponent(state.token)}`;
+    const es = new EventSource(url);
+    state.es = es;
+    es.onopen = () => {
+      const isReconnect = state.sseOpenedOnce;
+      state.sseOpenedOnce = true;
+      els.connDot.classList.add('on');
+      els.connDot.classList.remove('off');
+      els.connText.textContent = '在线';
+      // telepi 重启/网络断开后 EventSource 会自动重连；重连成功时重新拉取会话/消息，补齐断线期间错过的事件
+      if (isReconnect) {
+        refreshAll().catch(() => {});
+      }
+    };
+    es.onmessage = (msg) => {
+      try {
+        handleEvent(JSON.parse(msg.data));
+      } catch {
+        /* ignore malformed */
+      }
+    };
+    es.onerror = () => {
+      els.connDot.classList.remove('on');
+      els.connDot.classList.add('off');
+      els.connText.textContent = '重连中…';
+    };
+  }
+
+  async function bootstrap() {
+    await refreshAll();
+    connectSSE();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 斜杠命令自动补全
+  // ---------------------------------------------------------------------------
+  function closeCmdMenu() {
+    state.cmdOpen = false;
+    state.cmdItems = [];
+    els.cmdMenu.classList.add('hidden');
+    els.cmdMenu.innerHTML = '';
+  }
+
+  function setCmdActive(idx) {
+    state.cmdIndex = idx;
+    [...els.cmdMenu.children].forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+    });
+  }
+
+  function renderCmdMenu() {
+    els.cmdMenu.innerHTML = '';
+    state.cmdItems.forEach((item, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `cmd-item${idx === state.cmdIndex ? ' active' : ''}`;
+      const name = document.createElement('span');
+      name.className = 'cmd-name';
+      name.textContent = item.cmd;
+      const desc = document.createElement('span');
+      desc.className = 'cmd-desc';
+      desc.textContent = item.desc;
+      btn.appendChild(name);
+      btn.appendChild(desc);
+      // 用 pointerdown 立即填充：移动端键盘弹出时也能避免 blur/布局跳动导致点击丢失
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        chooseCommand(item);
+      });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.cmdOpen) chooseCommand(item);
+      });
+      btn.addEventListener('dblclick', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (state.cmdOpen) chooseCommand(item);
+      });
+      btn.addEventListener('mouseenter', () => setCmdActive(idx));
+      els.cmdMenu.appendChild(btn);
+    });
+  }
+
+  function updateCmdMenu() {
+    const val = els.promptInput.value;
+    if (!val.startsWith('/') || /\s/.test(val)) {
+      closeCmdMenu();
+      return;
+    }
+    const q = val.toLowerCase();
+    const items = COMMANDS.filter((c) => c.cmd.startsWith(q));
+    if (items.length === 0) {
+      closeCmdMenu();
+      return;
+    }
+    state.cmdItems = items;
+    if (state.cmdIndex >= items.length) state.cmdIndex = 0;
+    state.cmdOpen = true;
+    renderCmdMenu();
+    els.cmdMenu.classList.remove('hidden');
+  }
+
+  function chooseCommand(item) {
+    els.promptInput.value = item.cmd + (item.needsArg ? ' ' : '');
+    autoResizeInput();
+    closeCmdMenu();
+    els.promptInput.focus();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 交互动作
+  // ---------------------------------------------------------------------------
+  async function switchSession(session) {
+    if (state.running) {
+      toast('当前有任务运行中，无法切换会话');
+      return;
+    }
+    if (session.file === state.activeFile) {
+      closeSidebar();
+      return;
+    }
+    try {
+      const data = await api('/api/session/switch', {
+        method: 'POST',
+        body: JSON.stringify({ file: session.fileName }),
+      });
+      applyState(data);
+      closeSidebar();
+      await refreshAll();
+      toast('已切换当前会话（Telegram 同步）');
+    } catch (err) {
+      toast(err.message || '切换会话失败');
+    }
+  }
+
+  async function newSession() {
+    if (state.running) {
+      toast('当前有任务运行中，无法新建会话');
+      return;
+    }
+    try {
+      const data = await api('/api/session/new', { method: 'POST', body: '{}' });
+      applyState(data);
+      closeSidebar();
+      await refreshAll();
+      toast('已开启全新会话');
+    } catch (err) {
+      toast(err.message || '新建会话失败');
+    }
+  }
+
+  async function stopTask() {
+    try {
+      await api('/api/stop', { method: 'POST', body: '{}' });
+      toast('正在中断当前任务…');
+    } catch (err) {
+      toast(err.message || '停止失败');
+    }
+  }
+
+  function autoResizeInput() {
+    els.promptInput.style.height = 'auto';
+    els.promptInput.style.height = `${Math.min(els.promptInput.scrollHeight, 180)}px`;
+  }
+
+  function renderImagePreviews() {
+    els.imagePreview.innerHTML = '';
+    if (!state.pendingImages.length) {
+      els.imagePreview.classList.add('hidden');
+      return;
+    }
+    els.imagePreview.classList.remove('hidden');
+    state.pendingImages.forEach((img, idx) => {
+      const item = document.createElement('div');
+      item.className = 'preview-item';
+      const el = document.createElement('img');
+      el.src = `data:${img.mimeType};base64,${img.data}`;
+      el.alt = img.name || '图片';
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.title = '移除';
+      remove.addEventListener('click', () => {
+        state.pendingImages.splice(idx, 1);
+        renderImagePreviews();
+      });
+      item.appendChild(el);
+      item.appendChild(remove);
+      els.imagePreview.appendChild(item);
+    });
+  }
+
+  function readFileAsDataURL(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error(`读取 ${file.name} 失败`));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleFiles(fileList) {
+    const files = [...fileList];
+    if (!files.length) return;
+    if (state.pendingImages.length + files.length > 8) {
+      toast('单次最多发送 8 张图片');
+      els.fileInput.value = '';
+      return;
+    }
+    for (const file of files) {
+      if (!file.type.startsWith('image/')) {
+        toast(`跳过非图片文件：${file.name}`);
+        continue;
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        toast(`图片过大（>10MB）：${file.name}`);
+        continue;
+      }
+      try {
+        const dataUrl = await readFileAsDataURL(file);
+        const comma = dataUrl.indexOf(',');
+        if (comma < 0) continue;
+        const data = dataUrl.slice(comma + 1);
+        state.pendingImages.push({ data, mimeType: file.type, name: file.name });
+      } catch (err) {
+        toast(err.message || '读取图片失败');
+      }
+    }
+    els.fileInput.value = '';
+    renderImagePreviews();
+  }
+
+  async function runSlashCommand(text) {
+    closeCmdMenu();
+    try {
+      const data = await api('/api/command', {
+        method: 'POST',
+        body: JSON.stringify({ text }),
+      });
+      const verb = text.split(/\s+/)[0];
+      if (verb === '/new' || verb === '/clear' || verb === '/compress') {
+        await refreshAll();
+      } else if (verb === '/model') {
+        await refreshState();
+      } else if (verb === '/schedule') {
+        await refreshSchedules();
+      }
+      if (data.entry) {
+        renderCommandEntry(data.entry);
+      } else if (data.output) {
+        removeEmptyState();
+        appendUserMessage({ text, timestamp: Date.now(), images: [] });
+        appendAssistantMessage({ text: data.output, timestamp: Date.now() + 1 });
+      }
+    } catch (err) {
+      toast(err.message || '指令执行失败');
+    }
+  }
+
+  async function sendPrompt() {
+    const text = els.promptInput.value.trim();
+    const images = state.pendingImages.map((img) => ({ data: img.data, mimeType: img.mimeType }));
+    if (!text && images.length === 0) return;
+    if (els.sendBtn.disabled) return;
+    els.sendBtn.disabled = true;
+    try {
+      if (text.startsWith('/') && images.length === 0) {
+        await runSlashCommand(text);
+      } else {
+        await api('/api/prompt', {
+          method: 'POST',
+          body: JSON.stringify({
+            text,
+            images,
+            sessionFile: state.activeFile ? state.activeFile.split('/').pop() : undefined,
+          }),
+        });
+        state.optimistic = { text, imageCount: images.length };
+        removeEmptyState();
+        appendUserMessage({
+          text,
+          timestamp: Date.now(),
+          images: state.pendingImages.map((img) => ({ data: img.data, mimeType: img.mimeType })),
+        });
+      }
+      els.promptInput.value = '';
+      autoResizeInput();
+      closeCmdMenu();
+      state.pendingImages = [];
+      renderImagePreviews();
+    } catch (err) {
+      toast(err.message || '发送失败');
+    } finally {
+      els.sendBtn.disabled = false;
+      els.promptInput.focus();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 事件绑定 & 启动
+  // ---------------------------------------------------------------------------
+  els.loginForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    login(els.loginToken.value);
+  });
+  els.menuBtn.addEventListener('click', openSidebar);
+  els.sidebarClose.addEventListener('click', closeSidebar);
+  els.overlay.addEventListener('click', closeSidebar);
+  els.newSession.addEventListener('click', newSession);
+  els.stopBtn.addEventListener('click', stopTask);
+  els.search.addEventListener('input', () => {
+    state.search = els.search.value;
+    renderSessions();
+  });
+  els.fileInput.addEventListener('change', () => handleFiles(els.fileInput.files));
+  els.promptInput.addEventListener('paste', (e) => {
+    const cd = e.clipboardData;
+    if (!cd) return;
+    const files = [];
+    if (cd.items && cd.items.length) {
+      for (const item of cd.items) {
+        if (item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) files.push(file);
+        }
+      }
+    } else if (cd.files && cd.files.length) {
+      for (const file of cd.files) {
+        if (file.type && file.type.startsWith('image/')) files.push(file);
+      }
+    }
+    if (files.length === 0) return;
+    e.preventDefault();
+    handleFiles(files);
+  });
+  els.sendBtn.addEventListener('click', sendPrompt);
+  els.promptInput.addEventListener('input', () => {
+    autoResizeInput();
+    updateCmdMenu();
+  });
+  els.promptInput.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    // Shift+Enter 发送；单独 Enter 保持换行
+    if (e.key === 'Enter' && e.shiftKey) {
+      e.preventDefault();
+      closeCmdMenu();
+      sendPrompt();
+      return;
+    }
+    if (state.cmdOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.cmdIndex = (state.cmdIndex + 1) % state.cmdItems.length;
+        renderCmdMenu();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.cmdIndex = (state.cmdIndex - 1 + state.cmdItems.length) % state.cmdItems.length;
+        renderCmdMenu();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeCmdMenu();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const selected = state.cmdItems[state.cmdIndex];
+        if (selected) {
+          e.preventDefault();
+          chooseCommand(selected);
+          return;
+        }
+      }
+    }
+    // Enter 保持换行；仅点击发送按钮发送
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.token && !els.app.classList.contains('hidden')) {
+      refreshAll().catch(() => {});
+    }
+  });
+
+  const params = new URLSearchParams(location.search);
+  const urlToken = params.get('token');
+  if (urlToken) {
+    localStorage.setItem('telepi_token', urlToken);
+    params.delete('token');
+    const query = params.toString();
+    history.replaceState(null, '', location.pathname + (query ? `?${query}` : ''));
+  }
+  const saved = localStorage.getItem('telepi_token') || '';
+  if (saved) {
+    login(saved);
+  } else {
+    els.loginToken.focus();
+  }
+})();

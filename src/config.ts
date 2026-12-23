@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import type { ApprovalMode } from './approval.js';
 
 export interface Config {
   botToken: string;
@@ -10,6 +11,30 @@ export interface Config {
   stateFile: string;
   pidFile: string;
   cwd: string;
+  /** send_file 允许发送的 out 目录（cwd 本身也允许） */
+  outDir: string;
+  /** 入站附件临时保存目录 */
+  inboundDir: string;
+  /** 工具调用审批模式：off / dangerous / all */
+  approvalMode: ApprovalMode;
+  /** 审批等待超时（毫秒），超时自动拒绝 */
+  approvalTimeoutMs: number;
+  /** 定时提醒持久化文件 */
+  scheduleFile: string;
+  /** 每日 RMB 费用累计文件 */
+  usageDailyFile: string;
+  /** Web/TG 指令执行记录（JSONL），用于 Web 端刷新后仍可看到 /status 等输出 */
+  commandLogFile: string;
+  /** 按消息复杂度自动选择思考级别（THINKING_AUTO=1 开启） */
+  thinkingAuto: boolean;
+  /** 是否启用内置 Web 渠道（WEB_ENABLED=1，默认关闭，不启动 HTTP 服务） */
+  webEnabled: boolean;
+  /** 内置 Web 渠道监听地址（默认仅 127.0.0.1） */
+  webHost: string;
+  /** 内置 Web 渠道端口 */
+  webPort: number;
+  /** Web 渠道访问 token（为空则不启动 Web 渠道） */
+  webToken: string;
 }
 
 function parseIntEnv(name: string, def: number): number {
@@ -18,6 +43,12 @@ function parseIntEnv(name: string, def: number): number {
   const n = Number.parseInt(raw, 10);
   if (Number.isNaN(n) || n <= 0) return def;
   return n;
+}
+
+function parseApprovalMode(raw: string | undefined): ApprovalMode {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (v === 'off' || v === 'all' || v === 'dangerous') return v;
+  return 'dangerous';
 }
 
 export function loadConfig(projectRoot: string): Config {
@@ -51,5 +82,17 @@ export function loadConfig(projectRoot: string): Config {
     stateFile: `${projectRoot}/state.json`,
     pidFile: `${projectRoot}/telepi.pid`,
     cwd: projectRoot,
+    outDir: (process.env.OUT_DIR ?? '').trim() || `${projectRoot}/out`,
+    inboundDir: (process.env.INBOUND_DIR ?? '').trim() || `${projectRoot}/tmp/inbound`,
+    approvalMode: parseApprovalMode(process.env.APPROVAL_MODE),
+    approvalTimeoutMs: parseIntEnv('APPROVAL_TIMEOUT_SEC', 120) * 1000,
+    scheduleFile: (process.env.SCHEDULE_FILE ?? '').trim() || `${projectRoot}/schedules.json`,
+    usageDailyFile: (process.env.USAGE_DAILY_FILE ?? '').trim() || `${projectRoot}/usage-daily.json`,
+    commandLogFile: (process.env.COMMAND_LOG_FILE ?? '').trim() || `${projectRoot}/commands.jsonl`,
+    thinkingAuto: /^(1|true|yes|on)$/i.test((process.env.THINKING_AUTO ?? '').trim()),
+    webEnabled: /^(1|true|yes|on)$/i.test((process.env.WEB_ENABLED ?? '').trim()),
+    webHost: (process.env.WEB_HOST ?? '').trim() || '127.0.0.1',
+    webPort: parseIntEnv('WEB_PORT', 8787),
+    webToken: (process.env.WEB_TOKEN ?? '').trim(),
   };
 }

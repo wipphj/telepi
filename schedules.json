@@ -1,0 +1,45 @@
+{
+  "updatedAt": "2026-12-22T11:33:31.627Z",
+  "jobs": [
+    {
+      "id": "8f1336",
+      "kind": "reminder",
+      "type": "cron",
+      "schedule": "0 9 15 * *",
+      "text": "测量身高体重",
+      "chatId": 220204354,
+      "enabled": true,
+      "createdAt": 1797938734280,
+      "nextRunAt": 1799974800000,
+      "runCount": 0,
+      "name": "每月测量身高体重"
+    },
+    {
+      "id": "8d4e84",
+      "kind": "reminder",
+      "type": "once",
+      "schedule": "2026-12-22T11:28:00.758Z",
+      "text": "喝水",
+      "chatId": 220204354,
+      "enabled": false,
+      "createdAt": 1797938760758,
+      "nextRunAt": null,
+      "runCount": 1,
+      "lastRunAt": 1797938880759,
+      "lastStatus": "sent"
+    },
+    {
+      "id": "8b3645",
+      "kind": "reminder",
+      "type": "cron",
+      "schedule": "0 9 L-1 * *",
+      "text": "记账",
+      "chatId": 220204354,
+      "enabled": true,
+      "createdAt": 1797938815179,
+      "nextRunAt": 1798592400000,
+      "runCount": 0,
+      "name": "每月记账"
+    }
+  ]
+}

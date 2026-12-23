@@ -8,6 +8,11 @@
 - 天然继承全局 Pi 配置：`~/.pi/agent/AGENTS.md`、memory（pi-memory 扩展：MEMORY.md / daily 日志 / scratchpad）、skills、models
 - 审计日志按天分文件（`logs/audit-YYYY-MM-DD.log`），默认保留 7 天
 - 工业级健壮性：offset 原子持久化（fsync）、单实例 pidfile、Telegram 409 冲突自检、长文本分片、编辑串行队列、429/5xx 退避、白名单 fail-fast
+- 附件收发：接收 TG 图片/文档（图片作为 Pi ImageContent，其余落到 `tmp/inbound/` 供 agent 读取，任务结束清理）；Pi 原生 tool `send_file` 可把工作目录或 `out/` 内文件发回当前聊天（50MB 上限）
+- 工具调用审批：`APPROVAL_MODE=dangerous` 时通过 inline button 确认高风险操作（rm -rf/sudo/git push/越界写文件等），超时或发送失败自动拒绝；`/stop` 会取消所有待确认请求
+- 定时提醒（reminder 型）：agent 通过 `schedule` 工具创建 once/interval/cron（`Asia/Shanghai`，日字段支持 `L` 最后一天、`L-1` 倒数第二天）提醒，到点直接发 TG，不调用模型（0 token）；`/schedule list|cancel|enable|disable` 管理；持久化 `schedules.json`，重启 24h 内迟到补发并标注延迟
+- **内置 Web 渠道（可选，`WEB_ENABLED=1` 才启动，默认关闭）**：telepi 主进程内置 HTTP+SSE 服务（默认 `127.0.0.1:8787`，`WEB_TOKEN` 参数注入鉴权），无需停 telepi；TG 与网页共享同一 active session、同一串行队列与同一份会话 JSONL（只有 telepi 进程读写）。自包含静态页（无构建链）：流式回复、Markdown 渲染、图片上传/显示、左侧滑出历史会话（搜索/切换/新建）、危险工具审批按钮、定时提醒管理、费用 footer。API：`/api/state` `/api/sessions` `/api/messages` `/api/prompt` `/api/stop` `/api/session/new|switch` `/api/approval` `/api/schedules` `/api/events`（SSE）
+- 精确 RMB 计费：deepseek-flash 按北京时间高峰/空闲逐条 assistant 时间戳计价（高峰=工作日 9-12/14-18，周末与法定节假日空闲；节假日表 `src/china-holidays.ts`）；其他模型按 USD 估算折 RMB 并标「估算」；每条回复末尾用 `-----` 分隔附上 `💰 本次 ¥x · 今日 ¥y`，当天累计持久化 `usage-daily.json`（启动时从 session JSONL 重建校对）
 
 ## 架构
 
@@ -57,6 +62,17 @@ Telegram ──getUpdates(长轮询, offset 持久化)──> telepi ──Pi SD
 | `ALLOWED_CHAT_IDS` | ✅ | 允许驱动的 chat id，逗号分隔。**留空直接拒绝启动**（fail-safe：宁可不服务，也不开门） |
 | `LOG_RETENTION_DAYS` | 否 | 审计日志保留天数，默认 7 |
 | `POLL_TIMEOUT_SEC` | 否 | getUpdates 长轮询超时，默认 20 |
+| `OUT_DIR` | 否 | `send_file` 允许发送的 out 目录，默认 `<项目根>/out` |
+| `INBOUND_DIR` | 否 | 入站附件临时目录，默认 `<项目根>/tmp/inbound` |
+| `APPROVAL_MODE` | 否 | 工具调用审批：`off` / `dangerous`（默认）/ `all` |
+| `APPROVAL_TIMEOUT_SEC` | 否 | 审批等待超时秒数，超时自动拒绝，默认 120 |
+| `SCHEDULE_FILE` | 否 | 定时提醒持久化文件，默认 `<项目根>/schedules.json` |
+| `USAGE_DAILY_FILE` | 否 | 每日 RMB 费用累计文件，默认 `<项目根>/usage-daily.json` |
+| `COMMAND_LOG_FILE` | 否 | 斜杠指令输出记录（JSONL），默认 `<项目根>/commands.jsonl`，供 Web 刷新后恢复 `/status` 等输出 |
+| `WEB_ENABLED` | 否 | Web 渠道开关，设为 `1` 才启动 HTTP 服务；默认关闭（`0`） |
+| `WEB_HOST` | 否 | Web 渠道监听地址，默认 `127.0.0.1`（NPM 反代可改 `0.0.0.0` 或 LAN IP；请勿直接暴露公网） |
+| `WEB_PORT` | 否 | Web 渠道端口，默认 `8787` |
+| `WEB_TOKEN` | 否 | Web 登录 token，可通过环境变量 / `.env` / systemd EnvironmentFile 注入；`WEB_ENABLED=1` 时必填 |
 
 `chat id` 可对 bot 说一句话后用 `getUpdates` 或第三方 bot 查询；telepi 日志里也会记录被拒绝的
 `CHAT_DENIED` chatId。
@@ -118,8 +134,22 @@ unit 要点：`Restart=always`（崩溃/409 退出后自动拉起）、`Environm
 - 同一时刻只允许一个进程打开该会话 JSONL：不要在终端 `pi -c` 并发续 telepi 的会话文件
 - `DUPLICATE_INSTANCE`：pidfile 探活到存活进程，拒绝启动第二实例（陈旧 pidfile 会被自动覆盖）
 
+## Web 渠道（可选）
+
+在 `.env` 设置 `WEB_ENABLED=1` 与 `WEB_TOKEN` 后启动 telepi，访问 `http://127.0.0.1:8787/`（或通过 gate Nginx Proxy Manager 反代 `pi.gate.home`）。
+
+- 页面首次打开输入 `WEB_TOKEN`（也可用 `/?token=...` 自动登录，随后会从地址栏清除并存入 localStorage）
+- 网页发的消息与 TG 共用同一个串行队列与当前 session；在网页切换历史会话也会同步改变 TG 当前绑定的 session（任务运行中禁止切换/新建）
+- 审批请求同时广播到网页与 TG inline 按钮，任一渠道先决定生效；超时/关闭仍 fail-closed 拒绝
+- 图片通过 JSON base64 上传（≤8 张、总计 ≤20MB），历史消息里的图片直接以缩略图显示；`send_file` 工具仍通过 Telegram 发送文件
+- SSE 事件流 `/api/events?token=...` 含 `user_message`、`delta`、`turn_finished`、`approval_requested/decided`、`session_changed`、`schedule_changed` 与初始 `state`
+- 安全：只监听 127.0.0.1；API 全部校验 Bearer/查询 token；静态页不含敏感数据；会话文件只允许访问当前 session 目录下的 `.jsonl`
+
 ## 已知限制
 
 - 单用户模型：消息串行处理（agent 同一时刻只跑一个 prompt），队列会堆积但不丢；没有背压/上限
-- 图片、语音、文件等无文本消息不驱动 agent，仅确认 offset（文件回传能力见 backlog：`send_file` custom tool）
+- 暂不处理语音/视频/贴纸等消息，仅确认 offset
+- 受 Telegram 标准 Bot API 限制：入站文件下载上限 20MB、出站文件上传上限 50MB；`send_file` 仅允许发送 cwd 与 `out/` 目录内的普通文件
+- 相册（media group）会有约 0.8s 合并延迟；单次最多 8 张图片
 - 会话文件与 telepi 进程强绑定：telepi 运行期间不要用其他 Pi 实例续写同一会话
+- Web 端暂不支持上传非图片文件；Web 会话切换/新建在任务运行中会被拒绝（需等待或先停止）

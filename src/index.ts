@@ -7,6 +7,12 @@ import { StateStore } from './state.js';
 import { TelegramClient } from './tg.js';
 import { AgentBridge } from './agent.js';
 import { TelegramDaemon } from './daemon.js';
+import { InboundProcessor } from './inbound.js';
+import { ApprovalBroker } from './approval.js';
+import { ReminderScheduler } from './scheduler.js';
+import { DailyUsageStore } from './daily-usage.js';
+import { EventBus } from './event-bus.js';
+import { WebServer } from './web.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -58,14 +64,43 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  fs.mkdirSync(config.outDir, { recursive: true });
+  fs.mkdirSync(config.inboundDir, { recursive: true });
+
   const state = new StateStore(config.stateFile);
   const tg = new TelegramClient(config.botToken, logger);
-  const bridge = new AgentBridge(logger);
+  const events = new EventBus();
+  const approvals = new ApprovalBroker({
+    mode: config.approvalMode,
+    timeoutMs: config.approvalTimeoutMs,
+    cwd: config.cwd,
+    tg,
+    logger,
+    events,
+  });
+  const scheduler = new ReminderScheduler({
+    filePath: config.scheduleFile,
+    tg,
+    logger,
+  });
+  const dailyUsage = new DailyUsageStore(config.usageDailyFile, logger);
+  const bridge = new AgentBridge(logger, {
+    cwd: config.cwd,
+    allowedFileRoots: [config.cwd, config.outDir],
+    approval: approvals,
+    scheduler,
+    sendFile: async (chatId, filePath, caption) => {
+      const res = await tg.sendDocument(chatId, filePath, caption);
+      return res.ok ? { ok: true } : { ok: false, error: res.error };
+    },
+  });
+  const inbound = new InboundProcessor(tg, logger, config.inboundDir);
 
   // -------------------------------------------------------------------------
   // 崩溃/退出处理：幂等 + 强制超时
   // -------------------------------------------------------------------------
   let shuttingDown = false;
+  let web: WebServer | null = null;
   const shutdown = (code: number, reason: string): void => {
     if (shuttingDown) return;
     shuttingDown = true;
@@ -77,6 +112,20 @@ async function main(): Promise<void> {
       process.exit(code);
     }, 5000);
     forceTimer.unref?.();
+
+    try {
+      approvals.cancelAll('服务关闭');
+    } catch {
+      /* ignore */
+    }
+    try {
+      scheduler.stop();
+    } catch {
+      /* ignore */
+    }
+    if (web) {
+      void web.stop().catch(() => undefined);
+    }
 
     try {
       state.save(); // 崩溃前最后落盘 offset
@@ -114,10 +163,45 @@ async function main(): Promise<void> {
     state,
     tg,
     bridge,
+    inbound,
+    approvals,
+    scheduler,
+    dailyUsage,
+    events,
     onFatalExit: (code, reason) => shutdown(code, reason),
   });
 
-  await daemon.start();
+  if (config.webEnabled && config.webToken) {
+    const ownerChatId = [...config.allowedChatIds][0];
+    if (ownerChatId !== undefined) {
+      web = new WebServer({
+        config,
+        logger,
+        bridge,
+        daemon,
+        approvals,
+        scheduler,
+        dailyUsage,
+        events,
+        ownerChatId,
+      });
+    }
+  } else {
+    logger.log('INFO', 'WEB_DISABLED', {
+      reason: config.webEnabled ? 'WEB_TOKEN 未设置' : 'WEB_ENABLED 未开启（默认关闭）',
+    });
+  }
+
+  scheduler.start();
+  await daemon.init();
+  if (web) {
+    try {
+      await web.start();
+    } catch (err) {
+      logger.log('ERROR', 'WEB_START_FAILED', { error: (err as Error).message });
+    }
+  }
+  await daemon.run();
 }
 
 main().catch((err) => {
