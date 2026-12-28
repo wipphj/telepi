@@ -25,9 +25,14 @@ import {
 } from './attachments.js';
 import { readCommandEntries } from './command-log.js';
 import {
+  appendSessionName,
+  deleteSessionFile,
   listSessions,
+  readSessionArchive,
   readSessionMessages,
   resolveSessionFile,
+  sanitizeSessionName,
+  writeSessionArchive,
   type WebMessage,
 } from './session-store.js';
 
@@ -418,6 +423,12 @@ export class WebServer {
     if (method === 'GET' && pathname === '/api/sessions') {
       const dir = this.getSessionDir();
       const sessions = dir ? listSessions(dir, bridge.sessionFile) : [];
+      if (dir && sessions.length > 0) {
+        const archived = readSessionArchive(dir);
+        for (const s of sessions) {
+          if (archived.has(s.fileName)) s.archived = true;
+        }
+      }
       this.sendJson(res, 200, {
         ok: true,
         activeFile: bridge.sessionFile ?? null,
@@ -528,10 +539,15 @@ export class WebServer {
       if (requestedFile) {
         const dir = this.getSessionDir();
         if (!dir) return this.sendJson(res, 400, { ok: false, error: '会话目录不可用' });
-        const resolved = resolveSessionFile(dir, requestedFile);
+        // 新建会话在第一条消息前尚未落盘：允许匹配当前活跃会话的缺失文件
+        const resolved = resolveSessionFile(dir, requestedFile, { allowMissing: true });
         if (!resolved.ok) return this.sendJson(res, 400, { ok: false, error: resolved.error });
         const current = bridge.sessionFile ? path.resolve(bridge.sessionFile) : null;
         if (current !== resolved.path) {
+          if (!fs.existsSync(resolved.path)) {
+            this.sendJson(res, 400, { ok: false, error: '会话文件不存在' });
+            return;
+          }
           if (bridge.isRunning) {
             this.sendJson(res, 409, { ok: false, error: '当前有任务运行中，无法切换会话' });
             return;
@@ -651,6 +667,149 @@ export class WebServer {
         });
       }
       this.sendJson(res, 200, { ok: true, ...this.buildState() });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/session/rename') {
+      const body = await this.readJsonBody(req);
+      if (!isObject(body) || typeof body.file !== 'string') {
+        this.sendJson(res, 400, { ok: false, error: '缺少 file 参数' });
+        return;
+      }
+      const dir = this.getSessionDir();
+      if (!dir) {
+        this.sendJson(res, 400, { ok: false, error: '会话目录不可用' });
+        return;
+      }
+      const resolved = resolveSessionFile(dir, body.file);
+      if (!resolved.ok) {
+        this.sendJson(res, 400, { ok: false, error: resolved.error });
+        return;
+      }
+      const name = sanitizeSessionName(body.name);
+      const current = bridge.sessionFile ? path.resolve(bridge.sessionFile) : null;
+      try {
+        if (current === resolved.path) {
+          bridge.renameCurrentSession(name);
+        } else {
+          appendSessionName(resolved.path, name);
+        }
+      } catch (err) {
+        this.sendJson(res, 400, { ok: false, error: (err as Error).message || '重命名失败' });
+        return;
+      }
+      logger.log('INFO', 'WEB_SESSION_RENAMED', {
+        sessionFile: resolved.path,
+        hasName: name.length > 0,
+      });
+      this.opts.events.emit({
+        type: 'session_changed',
+        reason: 'rename',
+        sessionFile: bridge.sessionFile,
+        sessionId: bridge.sessionId,
+      });
+      this.sendJson(res, 200, { ok: true, file: resolved.path, name: name || null });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/session/archive') {
+      const body = await this.readJsonBody(req);
+      if (!isObject(body) || typeof body.file !== 'string') {
+        this.sendJson(res, 400, { ok: false, error: '缺少 file 参数' });
+        return;
+      }
+      if (body.archived !== undefined && typeof body.archived !== 'boolean') {
+        this.sendJson(res, 400, { ok: false, error: 'archived 必须是布尔值' });
+        return;
+      }
+      const archived = body.archived !== false;
+      const dir = this.getSessionDir();
+      if (!dir) {
+        this.sendJson(res, 400, { ok: false, error: '会话目录不可用' });
+        return;
+      }
+      const resolved = resolveSessionFile(dir, body.file);
+      if (!resolved.ok) {
+        this.sendJson(res, 400, { ok: false, error: resolved.error });
+        return;
+      }
+      try {
+        const set = readSessionArchive(dir);
+        if (archived) set.add(resolved.fileName);
+        else set.delete(resolved.fileName);
+        writeSessionArchive(dir, set);
+      } catch (err) {
+        this.sendJson(res, 400, { ok: false, error: (err as Error).message || '归档失败' });
+        return;
+      }
+      logger.log('INFO', archived ? 'WEB_SESSION_ARCHIVED' : 'WEB_SESSION_UNARCHIVED', {
+        sessionFile: resolved.path,
+      });
+      this.sendJson(res, 200, { ok: true, file: resolved.path, archived });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/session/delete') {
+      const body = await this.readJsonBody(req);
+      if (!isObject(body) || typeof body.file !== 'string') {
+        this.sendJson(res, 400, { ok: false, error: '缺少 file 参数' });
+        return;
+      }
+      const dir = this.getSessionDir();
+      if (!dir) {
+        this.sendJson(res, 400, { ok: false, error: '会话目录不可用' });
+        return;
+      }
+      const resolved = resolveSessionFile(dir, body.file);
+      if (!resolved.ok) {
+        this.sendJson(res, 400, { ok: false, error: resolved.error });
+        return;
+      }
+      const current = bridge.sessionFile ? path.resolve(bridge.sessionFile) : null;
+      let startedNew = false;
+      try {
+        if (current === resolved.path) {
+          if (bridge.isRunning) {
+            this.sendJson(res, 409, { ok: false, error: '当前有任务运行中，无法删除会话' });
+            return;
+          }
+          const result = await bridge.clear();
+          if (result.cancelled) {
+            this.sendJson(res, 409, { ok: false, error: '新建会话被取消，未删除' });
+            return;
+          }
+          startedNew = true;
+        }
+        deleteSessionFile(resolved.path);
+      } catch (err) {
+        this.sendJson(res, 400, { ok: false, error: (err as Error).message || '删除失败' });
+        return;
+      }
+      logger.log('INFO', 'WEB_SESSION_DELETED', {
+        sessionFile: resolved.path,
+        startedNew,
+      });
+      this.opts.events.emit(
+        startedNew
+          ? {
+              type: 'session_changed',
+              reason: 'new',
+              sessionFile: bridge.sessionFile,
+              sessionId: bridge.sessionId,
+            }
+          : {
+              type: 'session_changed',
+              reason: 'delete',
+              sessionFile: bridge.sessionFile,
+              sessionId: bridge.sessionId,
+            }
+      );
+      this.sendJson(res, 200, {
+        ok: true,
+        deleted: resolved.path,
+        startedNew,
+        ...(startedNew ? this.buildState() : {}),
+      });
       return;
     }
 

@@ -54,6 +54,7 @@ interface Stubs {
   events: EventBus;
   enqueued: Array<{ text: string; images: unknown[] }>;
   switched: string[];
+  renamed: string[];
   stopped: number;
   resolvedApprovals: Array<{ id: string; approve: boolean }>;
   bridgeState: { sessionFile: string; running: boolean; cleared: number };
@@ -63,6 +64,7 @@ function makeStubs(sessionDir: string, file: string): Stubs {
   const events = new EventBus();
   const enqueued: Array<{ text: string; images: unknown[] }> = [];
   const switched: string[] = [];
+  const renamed: string[] = [];
   const resolvedApprovals: Array<{ id: string; approve: boolean }> = [];
   const bridgeState = { sessionFile: file, running: false, cleared: 0 };
 
@@ -90,9 +92,39 @@ function makeStubs(sessionDir: string, file: string): Stubs {
       switched.push(p);
       return { cancelled: false, sessionFile: p };
     },
+    renameCurrentSession(name: string) {
+      renamed.push(name);
+      const raw = fs.readFileSync(bridgeState.sessionFile, 'utf-8');
+      const ids = new Set<string>();
+      let lastId: string | null = null;
+      for (const line of raw.split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const rec = JSON.parse(line) as { id?: string };
+          if (rec.id) {
+            ids.add(rec.id);
+            lastId = rec.id;
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      let id = 'renamed1';
+      while (ids.has(id)) id += 'x';
+      const entry = {
+        type: 'session_info',
+        id,
+        parentId: lastId,
+        timestamp: new Date().toISOString(),
+        name: name.replace(/[\r\n]+/g, ' ').trim(),
+      };
+      fs.appendFileSync(bridgeState.sessionFile, JSON.stringify(entry) + '\n');
+    },
     async clear() {
       bridgeState.cleared += 1;
-      return { cancelled: false, newSessionFile: path.join(sessionDir, 'new.jsonl') };
+      const next = path.join(sessionDir, 'new.jsonl');
+      bridgeState.sessionFile = next;
+      return { cancelled: false, newSessionFile: next };
     },
   } as unknown as AgentBridge;
 
@@ -149,6 +181,7 @@ function makeStubs(sessionDir: string, file: string): Stubs {
     events,
     enqueued,
     switched,
+    renamed,
     stopped: 0,
     resolvedApprovals,
     bridgeState,
@@ -282,6 +315,18 @@ test('Web: 发送 prompt（文本/图片校验）、切换会话与新建/停止
     assert.equal(stubs.enqueued[0]!.images.length, 1);
     assert.deepEqual(stubs.switched, [other]);
 
+    // 新会话首条消息：active session 文件尚未落盘，也应允许发送且不触发切换
+    const ghost = path.join(dir, 'ghost.jsonl');
+    stubs.bridgeState.sessionFile = ghost;
+    const ghostRes = await fetch(`${base}/api/prompt`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ text: '新会话第一条', sessionFile: 'ghost.jsonl' }),
+    });
+    assert.equal(ghostRes.status, 200);
+    assert.equal(stubs.enqueued.length, 2);
+    assert.deepEqual(stubs.switched, [other]);
+
     // 运行中禁止切换/新建
     stubs.bridgeState.running = true;
     const swRes = await fetch(`${base}/api/session/switch`, {
@@ -318,6 +363,170 @@ test('Web: 发送 prompt（文本/图片校验）、切换会话与新建/停止
       body: JSON.stringify({ action: 'disable', id: 'j1' }),
     });
     assert.equal(schRes.status, 200);
+  } finally {
+    await web.stop();
+  }
+});
+
+test('Web: 会话重命名与删除（活跃/非活跃、运行中保护、路径校验）', async () => {
+  const { dir, file } = makeSessionDir();
+  const other = path.join(dir, 'b.jsonl');
+  fs.writeFileSync(other, JSON.stringify({ type: 'session', id: 'sid-b', timestamp: '2026-12-22T00:00:00Z' }) + '\n');
+  const stubs = makeStubs(dir, file);
+  const { web, base } = await startWeb(dir, file, stubs);
+  const headers = { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' };
+  try {
+    // 非活跃会话重命名：直接追加 session_info，列表立即可见
+    const r1 = await fetch(`${base}/api/session/rename`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'b.jsonl', name: '  旅行计划\n2026  ' }),
+    });
+    assert.equal(r1.status, 200);
+    const list1 = (await (await fetch(`${base}/api/sessions`, { headers })).json()) as {
+      sessions: Array<Record<string, unknown>>;
+    };
+    const b = list1.sessions.find((x) => x.fileName === 'b.jsonl')!;
+    assert.equal(b.name, '旅行计划 2026');
+
+    // 活跃会话重命名：走 bridge.renameCurrentSession，并写入当前 JSONL
+    const r2 = await fetch(`${base}/api/session/rename`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'a.jsonl', name: '当前会话名' }),
+    });
+    assert.equal(r2.status, 200);
+    assert.deepEqual(stubs.renamed, ['当前会话名']);
+    const list2 = (await (await fetch(`${base}/api/sessions`, { headers })).json()) as {
+      sessions: Array<Record<string, unknown>>;
+    };
+    assert.equal(list2.sessions.find((x) => x.fileName === 'a.jsonl')!.name, '当前会话名');
+
+    // 路径穿越/不存在文件拒绝
+    const badRename = await fetch(`${base}/api/session/rename`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: '../a.jsonl', name: 'x' }),
+    });
+    assert.equal(badRename.status, 400);
+    const badDelete = await fetch(`${base}/api/session/delete`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'missing.jsonl' }),
+    });
+    assert.equal(badDelete.status, 400);
+
+    // 删除非活跃会话
+    const d1 = await fetch(`${base}/api/session/delete`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'b.jsonl' }),
+    });
+    assert.equal(d1.status, 200);
+    const d1data = (await d1.json()) as { startedNew: boolean; deleted: string };
+    assert.equal(d1data.startedNew, false);
+    assert.equal(d1data.deleted, other);
+    assert.equal(fs.existsSync(other), false);
+
+    // 运行中禁止删除活跃会话
+    stubs.bridgeState.running = true;
+    const busy = await fetch(`${base}/api/session/delete`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'a.jsonl' }),
+    });
+    assert.equal(busy.status, 409);
+    assert.equal(fs.existsSync(file), true);
+
+    // 停止后删除活跃会话：自动新建会话并删除旧文件
+    stubs.bridgeState.running = false;
+    const d2 = await fetch(`${base}/api/session/delete`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'a.jsonl' }),
+    });
+    assert.equal(d2.status, 200);
+    const d2data = (await d2.json()) as { startedNew: boolean; activeFile: string };
+    assert.equal(d2data.startedNew, true);
+    assert.equal(stubs.bridgeState.cleared, 1);
+    assert.equal(fs.existsSync(file), false);
+  } finally {
+    await web.stop();
+  }
+});
+
+test('Web: 会话归档（持久化、列表标记、取消归档、非法参数保护）', async () => {
+  const { dir, file } = makeSessionDir();
+  const other = path.join(dir, 'b.jsonl');
+  fs.writeFileSync(other, JSON.stringify({ type: 'session', id: 'sid-b', timestamp: '2026-12-22T00:00:00Z' }) + '\n');
+  const stubs = makeStubs(dir, file);
+  const { web, base } = await startWeb(dir, file, stubs);
+  const headers = { Authorization: 'Bearer test-token', 'Content-Type': 'application/json' };
+  const listSessions = async (): Promise<Array<Record<string, unknown>>> => {
+    const res = await fetch(`${base}/api/sessions`, { headers });
+    return ((await res.json()) as { sessions: Array<Record<string, unknown>> }).sessions;
+  };
+  try {
+    // 初始均未归档
+    const before = await listSessions();
+    assert.equal(before.every((s) => !s.archived), true);
+
+    // 归档非活跃会话
+    const r1 = await fetch(`${base}/api/session/archive`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'b.jsonl', archived: true }),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(((await r1.json()) as { archived: boolean }).archived, true);
+    const after1 = await listSessions();
+    assert.equal(after1.find((s) => s.fileName === 'b.jsonl')!.archived, true);
+    assert.ok(!after1.find((s) => s.fileName === 'a.jsonl')!.archived);
+
+    // 归档状态落盘到会话目录，与会话文件一同保留（会话文件未被删除）
+    assert.equal(fs.existsSync(other), true);
+    const archiveFile = path.join(dir, '.session-archive.json');
+    assert.deepEqual(JSON.parse(fs.readFileSync(archiveFile, 'utf-8')), ['b.jsonl']);
+
+    // 归档只影响标记，重启（新建 WebServer）后仍保留
+    const { web: web2, base: base2 } = await startWeb(dir, file, stubs);
+    try {
+      const res = await fetch(`${base2}/api/sessions`, { headers });
+      const sessions = ((await res.json()) as { sessions: Array<Record<string, unknown>> }).sessions;
+      assert.equal(sessions.find((s) => s.fileName === 'b.jsonl')!.archived, true);
+    } finally {
+      await web2.stop();
+    }
+
+    // 取消归档
+    const r2 = await fetch(`${base}/api/session/archive`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'b.jsonl', archived: false }),
+    });
+    assert.equal(r2.status, 200);
+    const after2 = await listSessions();
+    assert.ok(!after2.find((s) => s.fileName === 'b.jsonl')!.archived);
+
+    // 非法参数 / 路径穿越 / 不存在的文件
+    const badType = await fetch(`${base}/api/session/archive`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'b.jsonl', archived: 'yes' }),
+    });
+    assert.equal(badType.status, 400);
+    const traversal = await fetch(`${base}/api/session/archive`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: '../a.jsonl', archived: true }),
+    });
+    assert.equal(traversal.status, 400);
+    const missing = await fetch(`${base}/api/session/archive`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ file: 'missing.jsonl', archived: true }),
+    });
+    assert.equal(missing.status, 400);
   } finally {
     await web.stop();
   }

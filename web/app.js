@@ -31,6 +31,16 @@
     promptInput: $('prompt-input'),
     sendBtn: $('send-btn'),
     toast: $('toast'),
+    confirmModal: $('confirm-modal'),
+    confirmTitle: $('confirm-title'),
+    confirmMessage: $('confirm-message'),
+    confirmNote: $('confirm-note'),
+    confirmOk: $('confirm-ok'),
+    confirmCancel: $('confirm-cancel'),
+    confirmIcon: $('confirm-icon'),
+    confirmIconDanger: $('confirm-icon-danger'),
+    confirmIconEdit: $('confirm-icon-edit'),
+    confirmInput: $('confirm-input'),
   };
 
   const state = {
@@ -48,7 +58,10 @@
     optimistic: null, // {text, imageCount}
     es: null,
     search: '',
+    archivedOpen: false,
     toastTimer: null,
+    modalResolve: null,
+    modalKind: 'confirm',
     cmdItems: [],
     cmdIndex: 0,
     cmdOpen: false,
@@ -83,6 +96,11 @@
     return `¥${v >= 100 ? v.toFixed(2) : v.toFixed(4)}`;
   }
 
+  function sessionLabel(session) {
+    if (!session) return '';
+    return session.name || session.summary || '(空会话)';
+  }
+
   function formatTime(ts) {
     if (!ts) return '';
     const d = new Date(ts);
@@ -104,6 +122,57 @@
     els.toast.classList.remove('hidden');
     clearTimeout(state.toastTimer);
     state.toastTimer = setTimeout(() => els.toast.classList.add('hidden'), ms);
+  }
+
+  function showModal({
+    title = '请确认', message = '', note = '', confirmText = '确定', cancelText = '取消',
+    tone = 'danger', input = null,
+  } = {}) {
+    return new Promise((resolve) => {
+      const isPrompt = input !== null;
+      state.modalKind = isPrompt ? 'prompt' : 'confirm';
+      els.confirmTitle.textContent = title;
+      els.confirmMessage.textContent = message;
+      els.confirmNote.textContent = note;
+      els.confirmNote.classList.toggle('hidden', !note);
+      els.confirmOk.textContent = confirmText;
+      els.confirmCancel.textContent = cancelText;
+      els.confirmOk.className = `modal-btn ${tone === 'primary' ? 'primary' : 'danger'}`;
+      els.confirmIcon.classList.toggle('accent', tone === 'primary');
+      els.confirmIconDanger.classList.toggle('hidden', tone === 'primary');
+      els.confirmIconEdit.classList.toggle('hidden', tone !== 'primary');
+      els.confirmInput.classList.toggle('hidden', !isPrompt);
+      if (isPrompt) {
+        els.confirmInput.value = input.value || '';
+        els.confirmInput.placeholder = input.placeholder || '';
+      }
+      state.modalResolve = resolve;
+      els.confirmModal.classList.remove('hidden');
+      if (isPrompt) {
+        els.confirmInput.focus();
+        els.confirmInput.select();
+      } else {
+        els.confirmCancel.focus();
+      }
+    });
+  }
+
+  function confirmDialog(opts = {}) {
+    return showModal(opts);
+  }
+
+  function promptDialog(opts = {}) {
+    return showModal({ ...opts, input: opts.input || { value: '', placeholder: '' } });
+  }
+
+  function closeModal(ok) {
+    if (els.confirmModal.classList.contains('hidden')) return;
+    els.confirmModal.classList.add('hidden');
+    const resolve = state.modalResolve;
+    const kind = state.modalKind;
+    state.modalResolve = null;
+    if (!resolve) return;
+    resolve(kind === 'prompt' ? (ok ? els.confirmInput.value : null) : ok);
   }
 
   function openSidebar() {
@@ -146,8 +215,7 @@
     let inCode = false;
     let codeLines = [];
     let para = [];
-    let listType = null;
-    let listItems = [];
+    const listStack = []; // [{ indent, type, openLi }] 支持嵌套与松散列表
     let quoteLines = [];
 
     const flushPara = () => {
@@ -156,12 +224,27 @@
         para = [];
       }
     };
-    const flushList = () => {
-      if (listType && listItems.length) {
-        html.push(`<${listType}>${listItems.map((it) => `<li>${renderInline(it)}</li>`).join('')}</${listType}>`);
+    const closeListItem = () => {
+      const top = listStack[listStack.length - 1];
+      if (top && top.openLi) {
+        html.push('</li>');
+        top.openLi = false;
       }
-      listType = null;
-      listItems = [];
+    };
+    const closeListLevel = () => {
+      const top = listStack.pop();
+      if (!top) return;
+      if (top.openLi) html.push('</li>');
+      html.push(top.type === 'ol' ? '</ol>' : '</ul>');
+    };
+    const flushList = () => {
+      while (listStack.length) closeListLevel();
+    };
+    const isListLine = (line) => /^\s*(?:[-*+]|\d+[.)])\s+/.test(line);
+    const openList = (type, indent, startNum) => {
+      const attr = type === 'ol' && startNum !== 1 ? ` start="${startNum}"` : '';
+      html.push(`<${type}${attr}>`);
+      listStack.push({ indent, type, openLi: false });
     };
     const flushQuote = () => {
       if (quoteLines.length) {
@@ -228,6 +311,12 @@
         continue;
       }
       if (/^\s*$/.test(line)) {
+        // 松散列表（项之间有空行）仍属于同一个列表；否则每段都会从 1 重新编号
+        if (listStack.length) {
+          let k = li + 1;
+          while (k < lines.length && /^\s*$/.test(lines[k])) k++;
+          if (k < lines.length && isListLine(lines[k])) continue;
+        }
         flushAll();
         continue;
       }
@@ -267,26 +356,29 @@
         quoteLines.push(quote[1]);
         continue;
       }
-      const ul = /^\s*[-*+]\s+(.*)$/.exec(line);
-      if (ul) {
+      const ul = /^(\s*)[-*+]\s+(.*)$/.exec(line);
+      const ol = /^(\s*)(\d+)[.)]\s+(.*)$/.exec(line);
+      if (ul || ol) {
         flushPara();
         flushQuote();
-        if (listType !== 'ul') {
-          flushList();
-          listType = 'ul';
+        const type = ul ? 'ul' : 'ol';
+        const content = ul ? ul[2] : ol[3];
+        const startNum = ol ? Number(ol[2]) : 1;
+        const indent = (ul ? ul[1] : ol[1]).replace(/\t/g, '    ').length;
+        while (listStack.length && indent < listStack[listStack.length - 1].indent) {
+          closeListLevel();
         }
-        listItems.push(ul[1]);
-        continue;
-      }
-      const ol = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-      if (ol) {
-        flushPara();
-        flushQuote();
-        if (listType !== 'ol') {
-          flushList();
-          listType = 'ol';
+        const top = listStack[listStack.length - 1];
+        if (!top || indent > top.indent) {
+          openList(type, indent, startNum);
+        } else if (top.type !== type) {
+          closeListLevel();
+          openList(type, indent, startNum);
+        } else {
+          closeListItem();
         }
-        listItems.push(ol[1]);
+        html.push(`<li>${renderInline(content)}`);
+        listStack[listStack.length - 1].openLi = true;
         continue;
       }
       flushList();
@@ -379,7 +471,9 @@
     }
     if (state.activeFile) {
       const current = state.sessions.find((x) => x.file === state.activeFile);
-      els.sessionTitle.textContent = current ? current.summary : (state.activeFile.split('/').pop() || '当前会话');
+      els.sessionTitle.textContent = current
+        ? sessionLabel(current)
+        : (state.activeFile.split('/').pop() || '当前会话');
     }
     const metaParts = [];
     if (state.model) metaParts.push(`${state.model.provider}/${state.model.id}`);
@@ -405,7 +499,7 @@
     renderSessions();
     if (state.activeFile) {
       const cur = state.sessions.find((x) => x.file === state.activeFile);
-      if (cur) els.sessionTitle.textContent = cur.summary;
+      if (cur) els.sessionTitle.textContent = sessionLabel(cur);
     }
   }
 
@@ -438,16 +532,84 @@
   // ---------------------------------------------------------------------------
   // 渲染：会话 / 定时提醒 / 审批 / 消息
   // ---------------------------------------------------------------------------
+  function sessionMatches(s, q) {
+    if (!q) return true;
+    return (
+      (s.name || '').toLowerCase().includes(q) ||
+      (s.summary || '').toLowerCase().includes(q) ||
+      (s.id || '').toLowerCase().includes(q) ||
+      (s.fileName || '').toLowerCase().includes(q)
+    );
+  }
+
+  function createSessionItem(s) {
+    const item = document.createElement('div');
+    item.className = `session-item${s.active ? ' active' : ''}${s.archived ? ' archived' : ''}`;
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'session-open';
+    const summary = document.createElement('div');
+    summary.className = 's-summary';
+    summary.textContent = sessionLabel(s);
+    const meta = document.createElement('div');
+    meta.className = 's-meta';
+    const time = document.createElement('span');
+    time.textContent = formatTime(s.updatedAt);
+    const count = document.createElement('span');
+    count.textContent = `${s.messageCount} 条`;
+    meta.appendChild(time);
+    meta.appendChild(count);
+    if (s.active) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = '当前';
+      meta.appendChild(badge);
+    }
+    if (s.archived) {
+      const badge = document.createElement('span');
+      badge.className = 'badge archived-badge';
+      badge.textContent = '已归档';
+      meta.appendChild(badge);
+    }
+    open.appendChild(summary);
+    open.appendChild(meta);
+    open.title = `${s.name ? `${s.name}\n${s.summary || ''}` : (s.summary || '')}\n${s.fileName || ''}`;
+    open.addEventListener('click', () => switchSession(s));
+
+    const actions = document.createElement('div');
+    actions.className = 'session-actions';
+    const rename = document.createElement('button');
+    rename.type = 'button';
+    rename.className = 'session-act';
+    rename.textContent = '✎';
+    rename.title = '重命名会话';
+    rename.addEventListener('click', () => renameSession(s));
+    const archive = document.createElement('button');
+    archive.type = 'button';
+    archive.className = 'session-act';
+    archive.textContent = s.archived ? '↩' : '📦';
+    archive.title = s.archived ? '取消归档' : '归档会话（保留内容，仅折叠）';
+    archive.addEventListener('click', () => archiveSession(s, !s.archived));
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'session-act danger';
+    del.textContent = '🗑';
+    del.title = '删除会话';
+    del.addEventListener('click', () => deleteSession(s));
+    actions.appendChild(rename);
+    actions.appendChild(archive);
+    actions.appendChild(del);
+
+    item.appendChild(open);
+    item.appendChild(actions);
+    return item;
+  }
+
   function renderSessions() {
     const q = state.search.trim().toLowerCase();
-    const list = state.sessions.filter((s) => {
-      if (!q) return true;
-      return (
-        (s.summary || '').toLowerCase().includes(q) ||
-        (s.id || '').toLowerCase().includes(q) ||
-        (s.fileName || '').toLowerCase().includes(q)
-      );
-    });
+    const list = state.sessions.filter((s) => sessionMatches(s, q));
+    const normal = list.filter((s) => !s.archived);
+    const archived = list.filter((s) => s.archived);
     els.sessionList.innerHTML = '';
     if (list.length === 0) {
       const div = document.createElement('div');
@@ -457,32 +619,28 @@
       els.sessionList.appendChild(div);
       return;
     }
-    for (const s of list) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `session-item${s.active ? ' active' : ''}`;
-      const summary = document.createElement('div');
-      summary.className = 's-summary';
-      summary.textContent = s.summary || '(空会话)';
-      const meta = document.createElement('div');
-      meta.className = 's-meta';
-      const time = document.createElement('span');
-      time.textContent = formatTime(s.updatedAt);
-      const count = document.createElement('span');
-      count.textContent = `${s.messageCount} 条`;
-      meta.appendChild(time);
-      meta.appendChild(count);
-      if (s.active) {
-        const badge = document.createElement('span');
-        badge.className = 'badge';
-        badge.textContent = '当前';
-        meta.appendChild(badge);
+    for (const s of normal) {
+      els.sessionList.appendChild(createSessionItem(s));
+    }
+    if (archived.length > 0) {
+      const group = document.createElement('details');
+      group.className = 'archived-group';
+      // 搜索时自动展开以便看到命中项；否则默认折叠，用户手动展开后记住状态
+      group.open = q ? true : state.archivedOpen;
+      group.addEventListener('toggle', () => {
+        state.archivedOpen = group.open;
+      });
+      const summary = document.createElement('summary');
+      summary.className = 'archived-summary';
+      summary.textContent = `📦 已归档（${archived.length}）`;
+      group.appendChild(summary);
+      const body = document.createElement('div');
+      body.className = 'archived-list';
+      for (const s of archived) {
+        body.appendChild(createSessionItem(s));
       }
-      btn.appendChild(summary);
-      btn.appendChild(meta);
-      btn.title = `${s.summary || ''}\n${s.fileName || ''}`;
-      btn.addEventListener('click', () => switchSession(s));
-      els.sessionList.appendChild(btn);
+      group.appendChild(body);
+      els.sessionList.appendChild(group);
     }
   }
 
@@ -519,8 +677,14 @@
       const del = document.createElement('button');
       del.type = 'button';
       del.textContent = '删除';
-      del.addEventListener('click', () => {
-        if (confirm(`删除定时提醒「${job.text}」？`)) scheduleAction('remove', job.id);
+      del.addEventListener('click', async () => {
+        const ok = await confirmDialog({
+          title: '删除定时提醒',
+          message: `确定删除定时提醒「${job.text}」吗？`,
+          note: '删除后不再触发。',
+          confirmText: '删除',
+        });
+        if (ok) scheduleAction('remove', job.id);
       });
       actions.appendChild(del);
       item.appendChild(text);
@@ -653,9 +817,41 @@
       const tools = document.createElement('div');
       tools.className = 'tool-calls';
       for (const tc of msg.toolCalls) {
-        const line = document.createElement('div');
-        line.className = 'tool-call';
-        line.innerHTML = `<b>${escapeHtml(tc.name)}</b> ${escapeHtml(tc.summary || '')}`;
+        const hasDetail = Boolean(tc.args || tc.result);
+        const line = document.createElement(hasDetail ? 'details' : 'div');
+        line.className = 'tool-call' + (tc.isError ? ' error' : '');
+        const headHtml = `<b>${escapeHtml(tc.name)}</b>` +
+          (tc.isError ? ' <span class="tool-err">失败</span>' : '') +
+          (hasDetail ? ' <span class="tool-summary">' + escapeHtml(tc.summary || '') + '</span>'
+                     : ' ' + escapeHtml(tc.summary || ''));
+        if (hasDetail) {
+          const sum = document.createElement('summary');
+          sum.innerHTML = headHtml;
+          line.appendChild(sum);
+          const body = document.createElement('div');
+          body.className = 'tool-call-body';
+          if (tc.args) {
+            const label = document.createElement('div');
+            label.className = 'tool-call-label';
+            label.textContent = '参数';
+            const pre = document.createElement('pre');
+            pre.textContent = tc.args;
+            body.appendChild(label);
+            body.appendChild(pre);
+          }
+          if (tc.result) {
+            const label = document.createElement('div');
+            label.className = 'tool-call-label';
+            label.textContent = tc.isError ? '错误输出' : '结果';
+            const pre = document.createElement('pre');
+            pre.textContent = tc.result;
+            body.appendChild(label);
+            body.appendChild(pre);
+          }
+          line.appendChild(body);
+        } else {
+          line.innerHTML = headHtml;
+        }
         tools.appendChild(line);
       }
       details.appendChild(summary);
@@ -1092,6 +1288,67 @@
     }
   }
 
+  async function renameSession(session) {
+    const input = await promptDialog({
+      title: '重命名会话',
+      message: '输入新的会话名称，留空将恢复自动摘要。',
+      confirmText: '保存',
+      tone: 'primary',
+      input: { value: session.name || '', placeholder: '会话名称' },
+    });
+    if (input === null) return;
+    try {
+      await api('/api/session/rename', {
+        method: 'POST',
+        body: JSON.stringify({ file: session.fileName, name: input }),
+      });
+      await refreshAll();
+      toast(input.trim() ? '已重命名会话' : '已恢复自动摘要');
+    } catch (err) {
+      toast(err.message || '重命名失败');
+    }
+  }
+
+  async function archiveSession(session, archived) {
+    try {
+      await api('/api/session/archive', {
+        method: 'POST',
+        body: JSON.stringify({ file: session.fileName, archived }),
+      });
+      session.archived = archived;
+      renderSessions();
+      toast(archived ? '已归档会话（内容保留，可随时展开）' : '已取消归档');
+    } catch (err) {
+      toast(err.message || '归档失败');
+    }
+  }
+
+  async function deleteSession(session) {
+    const ok = await confirmDialog({
+      title: '删除会话',
+      message: `确定删除会话「${sessionLabel(session)}」吗？`,
+      note: session.active
+        ? '当前会话删除后将自动开启新会话，此操作不可恢复。建议优先使用归档保留。'
+        : '此操作不可恢复。建议优先使用归档保留。',
+      confirmText: '删除会话',
+    });
+    if (!ok) return;
+    try {
+      const data = await api('/api/session/delete', {
+        method: 'POST',
+        body: JSON.stringify({ file: session.fileName }),
+      });
+      if (data.startedNew && typeof data.activeFile === 'string') {
+        state.activeFile = data.activeFile;
+      }
+      closeSidebar();
+      await refreshAll();
+      toast(data.startedNew ? '已删除当前会话并开启新会话' : '已删除会话');
+    } catch (err) {
+      toast(err.message || '删除失败');
+    }
+  }
+
   async function newSession() {
     if (state.running) {
       toast('当前有任务运行中，无法新建会话');
@@ -1291,6 +1548,21 @@
     if (files.length === 0) return;
     e.preventDefault();
     handleFiles(files);
+  });
+  els.confirmCancel.addEventListener('click', () => closeModal(false));
+  els.confirmOk.addEventListener('click', () => closeModal(true));
+  els.confirmModal.addEventListener('click', (e) => {
+    if (e.target === els.confirmModal) closeModal(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (els.confirmModal.classList.contains('hidden')) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeModal(false);
+    } else if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      closeModal(true);
+    }
   });
   els.sendBtn.addEventListener('click', sendPrompt);
   els.promptInput.addEventListener('input', () => {

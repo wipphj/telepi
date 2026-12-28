@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -14,8 +15,14 @@ export interface WebImage {
 }
 
 export interface WebToolCall {
+  id?: string;
   name: string;
   summary: string;
+  /** 完整参数（格式化 JSON，过长会截断） */
+  args?: string;
+  /** 工具返回内容（过长会截断） */
+  result?: string;
+  isError?: boolean;
 }
 
 export interface WebMessage {
@@ -44,6 +51,10 @@ export interface SessionMeta {
   messageCount: number;
   userMessageCount: number;
   summary: string;
+  /** 用户自定义会话名（来自 JSONL 中最新一条 session_info）；未命名时为空 */
+  name?: string;
+  /** 是否已归档（归档仅影响 Web 侧折叠展示，不删除任何内容） */
+  archived?: boolean;
   active?: boolean;
 }
 
@@ -55,6 +66,7 @@ interface ContentPart {
   mimeType?: string;
   name?: string;
   arguments?: unknown;
+  id?: string;
 }
 
 function truncateText(s: string, max: number): string {
@@ -62,6 +74,15 @@ function truncateText(s: string, max: number): string {
   if (t.length <= max) return t;
   return `${t.slice(0, max - 1)}…`;
 }
+
+/** 保留原始换行与缩进的大段文本截断 */
+function truncateRaw(s: string, max: number): string {
+  if (s.length <= max) return s;
+  return `${s.slice(0, max)}\n…（已截断，原始长度 ${s.length} 字符）`;
+}
+
+const TOOL_ARGS_MAX = 20000;
+const TOOL_RESULT_MAX = 20000;
 
 function parseTimestamp(value: unknown, fallback = 0): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -94,12 +115,19 @@ function extractParts(content: unknown): {
         thinking += part.thinking;
       } else if (part.type === 'toolCall') {
         let summary = '';
+        let args = '';
         try {
           summary = truncateText(JSON.stringify(part.arguments ?? {}), 140);
+          args = truncateRaw(JSON.stringify(part.arguments ?? {}, null, 2), TOOL_ARGS_MAX);
         } catch {
           summary = '';
         }
-        toolCalls.push({ name: part.name ?? 'tool', summary });
+        toolCalls.push({
+          ...(typeof part.id === 'string' ? { id: part.id } : {}),
+          name: part.name ?? 'tool',
+          summary,
+          ...(args ? { args } : {}),
+        });
       } else if (part.type === 'image' && typeof part.data === 'string') {
         images.push({ data: part.data, mimeType: part.mimeType ?? 'image/png' });
       }
@@ -186,11 +214,27 @@ export function readSessionMessages(filePath: string, now: number = Date.now()):
         provider?: string;
         model?: string;
         usage?: BillingMessage['usage'];
+        toolCallId?: string;
+        isError?: boolean;
       };
     };
     if (rec.type !== 'message' || !rec.message) continue;
     const m = rec.message;
     const role = m.role;
+    if (role === 'toolResult') {
+      // 把工具结果挂到同一轮已有的工具调用上，供前端展开查看
+      const target = lastAssistantIndex >= 0 ? messages[lastAssistantIndex] : undefined;
+      const callId = m.toolCallId;
+      if (target && target.role === 'assistant' && callId && target.toolCalls) {
+        const call = target.toolCalls.find((tc) => tc.id === callId);
+        if (call) {
+          const resultText = extractParts(m.content).text;
+          if (resultText) call.result = truncateRaw(resultText, TOOL_RESULT_MAX);
+          if (m.isError) call.isError = true;
+        }
+      }
+      continue;
+    }
     if (role !== 'user' && role !== 'assistant') continue;
     const timestamp = parseTimestamp(m.timestamp, parseTimestamp(rec.timestamp, 0));
     const parts = extractParts(m.content);
@@ -293,6 +337,7 @@ export function listSessions(
     try {
       const raw = fs.readFileSync(full, 'utf-8');
       let firstUser: string | undefined;
+      let sessionName: string | undefined;
       for (const line of raw.split('\n')) {
         if (!line.trim()) continue;
         let record: unknown;
@@ -307,6 +352,7 @@ export function listSessions(
           id?: string;
           timestamp?: unknown;
           cwd?: string;
+          name?: unknown;
           message?: { role?: string; content?: unknown; timestamp?: unknown };
         };
         if (rec.type === 'session') {
@@ -314,6 +360,11 @@ export function listSessions(
           if (typeof rec.cwd === 'string') meta.cwd = rec.cwd;
           const ts = parseTimestamp(rec.timestamp);
           if (ts > 0) meta.createdAt = ts;
+          continue;
+        }
+        if (rec.type === 'session_info') {
+          const n = typeof rec.name === 'string' ? rec.name.trim() : '';
+          sessionName = n || undefined;
           continue;
         }
         if (rec.type !== 'message' || !rec.message) continue;
@@ -332,6 +383,7 @@ export function listSessions(
         if (ts > meta.updatedAt) meta.updatedAt = ts;
       }
       meta.summary = firstUser ? truncateText(firstUser, 100) : '(空会话)';
+      if (sessionName) meta.name = sessionName;
     } catch {
       meta.summary = '(无法读取)';
     }
@@ -350,7 +402,8 @@ export function listSessions(
 /** 安全解析会话文件名（只允许 sessionDir 目录下的 *.jsonl 普通文件名） */
 export function resolveSessionFile(
   sessionDir: string,
-  fileNameOrPath: string
+  fileNameOrPath: string,
+  options: { allowMissing?: boolean } = {}
 ): { ok: true; path: string; fileName: string } | { ok: false; error: string } {
   const input = fileNameOrPath.trim();
   if (!input) return { ok: false, error: '会话文件为空' };
@@ -367,7 +420,86 @@ export function resolveSessionFile(
     return { ok: false, error: '会话路径越界' };
   }
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+    if (options.allowMissing) return { ok: true, path: full, fileName: base };
     return { ok: false, error: '会话文件不存在' };
   }
   return { ok: true, path: full, fileName: base };
+}
+
+
+/** 清洗用户输入的会话名：去换行、去首尾空白、最多 100 字 */
+export function sanitizeSessionName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\r\n]+/g, ' ').trim().slice(0, 100);
+}
+
+/**
+ * 向历史会话 JSONL 追加一条 session_info 命名记录（用于非当前活跃会话）。
+ * 与 pi SessionManager.appendSessionInfo 的格式保持一致。
+ */
+export function appendSessionName(filePath: string, rawName: string): string {
+  const name = sanitizeSessionName(rawName);
+  const raw = fs.readFileSync(filePath, 'utf-8');
+  const ids = new Set<string>();
+  let lastId: string | null = null;
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    let rec: unknown;
+    try {
+      rec = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!rec || typeof rec !== 'object') continue;
+    const r = rec as { id?: unknown };
+    if (typeof r.id === 'string' && r.id) {
+      ids.add(r.id);
+      lastId = r.id;
+    }
+  }
+  let id = crypto.randomUUID().slice(0, 8);
+  while (ids.has(id)) id = crypto.randomUUID().slice(0, 8);
+  const entry = {
+    type: 'session_info',
+    id,
+    parentId: lastId,
+    timestamp: new Date().toISOString(),
+    name,
+  };
+  const needsNewline = raw.length > 0 && !raw.endsWith('\n');
+  fs.appendFileSync(filePath, `${needsNewline ? '\n' : ''}${JSON.stringify(entry)}\n`, 'utf-8');
+  listCache.delete(path.resolve(filePath));
+  return name;
+}
+
+const ARCHIVE_FILE_NAME = '.session-archive.json';
+
+/** 读取会话归档清单（仅文件名，持久化在会话目录下） */
+export function readSessionArchive(sessionDir: string): Set<string> {
+  try {
+    const raw = fs.readFileSync(path.join(sessionDir, ARCHIVE_FILE_NAME), 'utf-8');
+    const arr: unknown = JSON.parse(raw);
+    if (Array.isArray(arr)) {
+      return new Set(arr.filter((x): x is string => typeof x === 'string' && x.length > 0));
+    }
+  } catch {
+    /* 文件不存在或损坏时视为无归档 */
+  }
+  return new Set();
+}
+
+/** 原子写入会话归档清单 */
+export function writeSessionArchive(sessionDir: string, files: Iterable<string>): void {
+  const filePath = path.join(sessionDir, ARCHIVE_FILE_NAME);
+  const tmpPath = `${filePath}.tmp`;
+  const list = [...files].sort();
+  fs.writeFileSync(tmpPath, `${JSON.stringify(list, null, 2)}\n`, 'utf-8');
+  fs.renameSync(tmpPath, filePath);
+}
+
+/** 删除历史会话文件并清理列表缓存 */
+export function deleteSessionFile(filePath: string): void {
+  const resolved = path.resolve(filePath);
+  fs.unlinkSync(resolved);
+  listCache.delete(resolved);
 }

@@ -448,6 +448,12 @@ export class AgentBridge {
     return { cancelled: res.cancelled, newSessionFile: this.session?.sessionFile };
   }
 
+  /** 重命名当前会话（写入 session_info，pi TUI / 历史列表共用） */
+  renameCurrentSession(name: string): void {
+    if (!this.session) throw new Error('AgentBridge 未初始化');
+    this.session.setSessionName(name);
+  }
+
   /** 切换到指定 session JSONL 并继续（仅 telepi 进程可执行，避免并发写者） */
   async switchSession(sessionFile: string): Promise<{ cancelled: boolean; sessionFile?: string }> {
     if (!this.runtime) throw new Error('AgentBridge 未初始化');

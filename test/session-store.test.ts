@@ -4,9 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  appendSessionName,
+  deleteSessionFile,
   listSessions,
   readSessionMessages,
   resolveSessionFile,
+  sanitizeSessionName,
 } from '../src/session-store.js';
 
 function tmpSessions(): string {
@@ -55,6 +58,8 @@ test('listSessions / readSessionMessages: 解析元数据、消息、图片与�
       message: {
         role: 'toolResult',
         timestamp: peakTs + 1000,
+        toolCallId: 't1',
+        isError: true,
         content: [{ type: 'text', text: 'tool result' }],
       },
     },
@@ -89,7 +94,12 @@ test('listSessions / readSessionMessages: 解析元数据、消息、图片与�
   const assistant = messages[1]!;
   assert.equal(assistant.role, 'assistant');
   assert.equal(assistant.thinking, '先思考');
-  assert.equal(assistant.toolCalls?.[0]?.name, 'read');
+  const toolCall = assistant.toolCalls?.[0];
+  assert.equal(toolCall?.name, 'read');
+  assert.equal(toolCall?.id, 't1');
+  assert.equal(toolCall?.args, JSON.stringify({ path: 'a.txt' }, null, 2));
+  assert.equal(toolCall?.result, 'tool result');
+  assert.equal(toolCall?.isError, true);
   assert.equal(assistant.text, '这是回答');
   // 两个 assistant 消息都在同一 user turn 内：2M 新输入 * ¥2/M = ¥4
   assert.ok(assistant.turnCost);
@@ -113,4 +123,46 @@ test('resolveSessionFile: 只允许目录内 .jsonl，拒绝路径穿越', () =>
     assert.equal(res.ok, false, `应拒绝：${bad}`);
   }
   assert.equal(resolveSessionFile(dir, 'missing.jsonl').ok, false);
+});
+
+
+test('listSessions: 读取 session_info 自定义会话名（最新覆盖、空值清除）', () => {
+  const dir = tmpSessions();
+  const file = writeSession(dir, 'named.jsonl', [
+    { type: 'session', id: 'sid-n', timestamp: '2026-12-22T00:00:00Z' },
+    { type: 'session_info', id: 'e1', parentId: null, timestamp: '2026-12-22T00:01:00Z', name: '旧名字' },
+    { type: 'session_info', id: 'e2', parentId: 'e1', timestamp: '2026-12-22T00:02:00Z', name: ' 新名字 ' },
+    { type: 'message', message: { role: 'user', timestamp: 1790000000000, content: '你好' } },
+  ]);
+  let meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.name, '新名字');
+  assert.match(meta.summary, /你好/);
+  assert.equal(meta.active, true);
+
+  // 追加空名字 → 清除自定义名
+  appendSessionName(file, '');
+  meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.name, undefined);
+  assert.equal(meta.summary, meta.summary);
+});
+
+test('appendSessionName / deleteSessionFile: 保持 JSONL 格式、会话树 id 链与缓存刷新', () => {
+  const dir = tmpSessions();
+  const file = writeSession(dir, 'x.jsonl', [
+    { type: 'session', id: 'sid-x', timestamp: '2026-12-22T00:00:00Z' },
+    { type: 'message', id: 'abc12345', parentId: null, timestamp: '2026-12-22T00:01:00Z', message: { role: 'user', content: 'hi' } },
+  ]);
+  assert.equal(sanitizeSessionName(' a\nb  '), 'a b');
+  appendSessionName(file, '我的会话');
+  const lines = fs.readFileSync(file, 'utf-8').trim().split('\n').map((l) => JSON.parse(l) as Record<string, unknown>);
+  const info = lines[lines.length - 1]!;
+  assert.equal(info.type, 'session_info');
+  assert.equal(info.name, '我的会话');
+  assert.equal(info.parentId, 'abc12345');
+  assert.equal(typeof info.id, 'string');
+  assert.equal(listSessions(dir, file)[0]!.name, '我的会话');
+
+  deleteSessionFile(file);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(listSessions(dir, file).length, 0);
 });

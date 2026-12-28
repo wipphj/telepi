@@ -53,7 +53,7 @@ export type TelepiEvent =
     }
   | {
       type: 'session_changed';
-      reason: 'init' | 'new' | 'switch';
+      reason: 'init' | 'new' | 'switch' | 'rename' | 'delete';
       sessionFile?: string;
       sessionId?: string;
     }

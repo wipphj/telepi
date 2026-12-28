@@ -11,7 +11,7 @@
 - 附件收发：接收 TG 图片/文档（图片作为 Pi ImageContent，其余落到 `tmp/inbound/` 供 agent 读取，任务结束清理）；Pi 原生 tool `send_file` 可把工作目录或 `out/` 内文件发回当前聊天（50MB 上限）
 - 工具调用审批：`APPROVAL_MODE=dangerous` 时通过 inline button 确认高风险操作（rm -rf/sudo/git push/越界写文件等），超时或发送失败自动拒绝；`/stop` 会取消所有待确认请求
 - 定时提醒（reminder 型）：agent 通过 `schedule` 工具创建 once/interval/cron（`Asia/Shanghai`，日字段支持 `L` 最后一天、`L-1` 倒数第二天）提醒，到点直接发 TG，不调用模型（0 token）；`/schedule list|cancel|enable|disable` 管理；持久化 `schedules.json`，重启 24h 内迟到补发并标注延迟
-- **内置 Web 渠道（可选，`WEB_ENABLED=1` 才启动，默认关闭）**：telepi 主进程内置 HTTP+SSE 服务（默认 `127.0.0.1:8787`，`WEB_TOKEN` 参数注入鉴权），无需停 telepi；TG 与网页共享同一 active session、同一串行队列与同一份会话 JSONL（只有 telepi 进程读写）。自包含静态页（无构建链）：流式回复、Markdown 渲染、图片上传/显示、左侧滑出历史会话（搜索/切换/新建）、危险工具审批按钮、定时提醒管理、费用 footer。API：`/api/state` `/api/sessions` `/api/messages` `/api/prompt` `/api/stop` `/api/session/new|switch` `/api/approval` `/api/schedules` `/api/events`（SSE）
+- **内置 Web 渠道（可选，`WEB_ENABLED=1` 才启动，默认关闭）**：telepi 主进程内置 HTTP+SSE 服务（默认 `127.0.0.1:8787`，`WEB_TOKEN` 参数注入鉴权），无需停 telepi；TG 与网页共享同一 active session、同一串行队列与同一份会话 JSONL（只有 telepi 进程读写）。自包含静态页（无构建链）：流式回复、Markdown 渲染、图片上传/显示、左侧滑出历史会话（搜索/切换/新建/重命名/删除）、危险工具审批按钮、定时提醒管理、费用 footer。API：`/api/state` `/api/sessions` `/api/messages` `/api/prompt` `/api/stop` `/api/session/new|switch|rename|delete` `/api/approval` `/api/schedules` `/api/events`（SSE）
 - 精确 RMB 计费：deepseek-flash 按北京时间高峰/空闲逐条 assistant 时间戳计价（高峰=工作日 9-12/14-18，周末与法定节假日空闲；节假日表 `src/china-holidays.ts`）；其他模型按 USD 估算折 RMB 并标「估算」；每条回复末尾用 `-----` 分隔附上 `💰 本次 ¥x · 今日 ¥y`，当天累计持久化 `usage-daily.json`（启动时从 session JSONL 重建校对）
 
 ## 架构
