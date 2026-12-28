@@ -55,7 +55,7 @@
     approvals: [],
     live: new Map(), // turnId -> { row, bubble, textEl, thinkingEl, thinkingBody, text, thinking }
     pendingImages: [], // [{data,mimeType,name}]
-    optimistic: null, // {text, imageCount}
+    optimistic: [], // 已发送但服务器 user_message 事件尚未到达的气泡 {text, row, timeEl}
     es: null,
     search: '',
     archivedOpen: false,
@@ -793,6 +793,7 @@
     if (imagesEl) bubble.appendChild(imagesEl);
     els.chat.appendChild(row);
     scrollToBottom();
+    return { row, timeEl: time };
   }
 
   function appendAssistantMessage(msg) {
@@ -968,6 +969,7 @@
   function renderMessages() {
     els.chat.innerHTML = '';
     state.live.clear();
+    state.optimistic = [];
     if (!state.messages.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
@@ -1051,9 +1053,14 @@
       }
       case 'user_message': {
         removeEmptyState();
-        const pending = state.optimistic;
-        if (pending && pending.text === ev.text) {
-          state.optimistic = null;
+        // 优先认领本地乐观气泡（按 FIFO 匹配相同文本），避免重复渲染两条；
+        // 事件可能先于 POST /api/prompt 的响应到达，所以只依赖乐观队列，不再依赖请求时序。
+        const idx = state.optimistic.findIndex((p) => p.text === ev.text);
+        if (idx >= 0) {
+          const [pending] = state.optimistic.splice(idx, 1);
+          if (pending.timeEl && ev.timestamp) {
+            pending.timeEl.textContent = formatTime(ev.timestamp);
+          }
         } else {
           appendUserMessage({
             text: ev.text,
@@ -1483,21 +1490,35 @@
       if (text.startsWith('/') && images.length === 0) {
         await runSlashCommand(text);
       } else {
-        await api('/api/prompt', {
-          method: 'POST',
-          body: JSON.stringify({
-            text,
-            images,
-            sessionFile: state.activeFile ? state.activeFile.split('/').pop() : undefined,
-          }),
-        });
-        state.optimistic = { text, imageCount: images.length };
+        // 先渲染乐观气泡并登记，避免 SSE user_message 抢先到达造成重复渲染
+        const imagesForBubble = state.pendingImages.map((img) => ({
+          data: img.data,
+          mimeType: img.mimeType,
+        }));
         removeEmptyState();
-        appendUserMessage({
+        const { row, timeEl } = appendUserMessage({
           text,
           timestamp: Date.now(),
-          images: state.pendingImages.map((img) => ({ data: img.data, mimeType: img.mimeType })),
+          images: imagesForBubble,
         });
+        const optimistic = { text, row, timeEl };
+        state.optimistic.push(optimistic);
+        try {
+          await api('/api/prompt', {
+            method: 'POST',
+            body: JSON.stringify({
+              text,
+              images,
+              sessionFile: state.activeFile ? state.activeFile.split('/').pop() : undefined,
+            }),
+          });
+        } catch (err) {
+          // 发送失败：移除对应的乐观气泡
+          const idx = state.optimistic.indexOf(optimistic);
+          if (idx >= 0) state.optimistic.splice(idx, 1);
+          row.remove();
+          throw err;
+        }
       }
       els.promptInput.value = '';
       autoResizeInput();
