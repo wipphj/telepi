@@ -723,10 +723,20 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return Promise.resolve(null);
     if (state.swPromise) return state.swPromise;
-    state.swPromise = navigator.serviceWorker
-      .register('/sw.js')
-      .then(() => navigator.serviceWorker.ready)
-      .catch(() => null);
+    state.swPromise = (async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const ready = await Promise.race([
+          navigator.serviceWorker.ready,
+          new Promise((resolve) => setTimeout(() => resolve(reg), 3000)),
+        ]);
+        return ready || reg;
+      } catch {
+        // 注册失败不缓存，下次（如服务端刚恢复）还可以重试
+        state.swPromise = null;
+        return null;
+      }
+    })();
     return state.swPromise;
   }
 
@@ -742,8 +752,8 @@
         }
         await reg.showNotification(title, options);
         return true;
-      } catch {
-        /* fall through */
+      } catch (err) {
+        console.warn('[telepi] Service Worker 通知失败', err);
       }
     }
     try {
@@ -754,7 +764,8 @@
         n.close();
       };
       return true;
-    } catch {
+    } catch (err) {
+      console.warn('[telepi] 系统通知失败', err);
       return false;
     }
   }
