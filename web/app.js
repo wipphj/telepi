@@ -21,6 +21,7 @@
     sessionTitle: $('session-title'),
     sessionMeta: $('session-meta'),
     dayCost: $('day-cost'),
+    notifyBtn: $('notify-btn'),
     runningPill: $('running-pill'),
     stopBtn: $('stop-btn'),
     chat: $('chat'),
@@ -53,6 +54,7 @@
     dayCost: null,
     model: null,
     approvals: [],
+    approvalNotes: new Map(), // approvalId -> Notification
     live: new Map(), // turnId -> { row, bubble, textEl, thinkingEl, thinkingBody, text, thinking }
     pendingImages: [], // [{data,mimeType,name}]
     optimistic: [], // 已发送但服务器 user_message 事件尚未到达的气泡 {text, row, timeEl}
@@ -708,7 +710,86 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 系统通知（浏览器 Notification API；需 HTTPS 或 localhost 安全上下文）
+  // ---------------------------------------------------------------------------
+  function notifySupported() {
+    return 'Notification' in window && window.isSecureContext;
+  }
+
+  function updateNotifyBtn() {
+    if (!notifySupported()) {
+      els.notifyBtn.classList.add('hidden');
+      return;
+    }
+    els.notifyBtn.classList.remove('hidden');
+    const p = Notification.permission;
+    els.notifyBtn.textContent = p === 'granted' ? '🔔' : '🔕';
+    els.notifyBtn.title = p === 'granted'
+      ? '系统通知已开启（点击发送测试通知）'
+      : p === 'denied'
+        ? '系统通知已被浏览器阻止，请在站点设置中允许'
+        : '开启系统通知（工具审批请求时提醒）';
+  }
+
+  async function requestNotify() {
+    if (!notifySupported()) {
+      toast('当前页面不是安全上下文（需 HTTPS 或 localhost），无法使用系统通知');
+      return;
+    }
+    let p = Notification.permission;
+    if (p === 'default') {
+      try {
+        p = await Notification.requestPermission();
+      } catch {
+        p = Notification.permission;
+      }
+    }
+    updateNotifyBtn();
+    if (p === 'granted') {
+      toast('系统通知已开启');
+      try {
+        const n = new Notification('telepi', { body: '有工具审批请求时会在这里提醒', tag: 'telepi-test' });
+        setTimeout(() => n.close(), 3000);
+      } catch {}
+    } else if (p === 'denied') {
+      toast('系统通知被浏览器阻止，请在地址栏站点设置中允许');
+    }
+  }
+
+  function notifyApproval(ap) {
+    // 页面在前台时审批卡片与 toast 已可见，不重复弹系统通知
+    if (!document.hidden) return;
+    if (!notifySupported() || Notification.permission !== 'granted') return;
+    try {
+      const body = [ap.reason || '', ap.preview || ''].filter(Boolean).join('\n').slice(0, 300);
+      const n = new Notification(`⚠️ 需要确认：${ap.toolName}`, {
+        body,
+        tag: `approval-${ap.id}`,
+        requireInteraction: true,
+      });
+      state.approvalNotes.set(ap.id, n);
+      n.onclick = () => {
+        window.focus();
+        n.close();
+        state.approvalNotes.delete(ap.id);
+      };
+      n.onclose = () => state.approvalNotes.delete(ap.id);
+    } catch {}
+  }
+
+  function closeApprovalNote(id) {
+    const n = state.approvalNotes.get(id);
+    if (n) {
+      state.approvalNotes.delete(id);
+      try { n.close(); } catch {}
+    }
+  }
+
   function renderApprovals() {
+    document.title = state.approvals.length > 0
+      ? `(${state.approvals.length}) ⚠️ 需要确认 - telepi`
+      : 'telepi';
     els.approvals.innerHTML = '';
     for (const ap of state.approvals) {
       const card = document.createElement('div');
@@ -751,6 +832,7 @@
         body: JSON.stringify({ id, approve }),
       });
       state.approvals = state.approvals.filter((a) => a.id !== id);
+      closeApprovalNote(id);
       renderApprovals();
     } catch (err) {
       toast(err.message || '审批失败');
@@ -1135,11 +1217,13 @@
           state.approvals.push(ev.approval);
           renderApprovals();
           toast(`⚠️ 工具 ${ev.approval.toolName} 等待确认`, 4000);
+          notifyApproval(ev.approval);
         }
         break;
       }
       case 'approval_decided': {
         state.approvals = state.approvals.filter((a) => a.id !== ev.id);
+        closeApprovalNote(ev.id);
         renderApprovals();
         break;
       }
@@ -1545,6 +1629,8 @@
   els.overlay.addEventListener('click', closeSidebar);
   els.newSession.addEventListener('click', newSession);
   els.stopBtn.addEventListener('click', stopTask);
+  els.notifyBtn.addEventListener('click', requestNotify);
+  updateNotifyBtn();
   els.search.addEventListener('input', () => {
     state.search = els.search.value;
     renderSessions();
