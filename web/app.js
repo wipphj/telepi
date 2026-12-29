@@ -827,6 +827,8 @@
   function notifyApproval(ap) {
     if (!ap || !ap.id || state.notifiedApprovals.has(ap.id)) return;
     if (!notifySupported() || Notification.permission !== 'granted') return;
+    // 页面前台时已有审批卡片，不重复发系统通知；页面切到后台时再提醒
+    if (!document.hidden) return;
     state.notifiedApprovals.add(ap.id);
     const body = [ap.reason || '', ap.preview || ''].filter(Boolean).join('\n').slice(0, 300);
     showSystemNotification(`⚠️ 需要确认：${ap.toolName}`, {
@@ -1776,7 +1778,10 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.token && !els.app.classList.contains('hidden')) {
+    if (!state.token || els.app.classList.contains('hidden')) return;
+    if (document.hidden) {
+      notifyPendingApprovals();
+    } else {
       refreshAll().catch(() => {});
     }
   });
