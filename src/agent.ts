@@ -16,6 +16,7 @@ import { type SessionUsage, type UsageCarrier, sumSessionUsage } from './usage.j
 import type { ApprovalBroker } from './approval.js';
 import type { ReminderScheduler } from './scheduler.js';
 import { formatJobLine } from './scheduler.js';
+import { matchModels } from './model-match.js';
 import type { BillingMessage } from './billing.js';
 import { describeJob, formatShanghaiTime } from './schedules.js';
 import {
@@ -497,36 +498,7 @@ export class AgentBridge {
     if (!this.session) throw new Error('AgentBridge 未初始化');
     await this.reloadModelCatalog();
     const models = await this.session.modelRuntime.getAvailable();
-    const raw = query.trim();
-    const parts = raw
-      .toLowerCase()
-      .split('/')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-    let hits: typeof models = [];
-    if (parts.length >= 2) {
-      // "amd/DeepSeek-V4-Flash"：前段匹配 provider，后段优先精确匹配模型 id
-      const head = parts.slice(0, -1).join(' ');
-      const tail = parts[parts.length - 1] ?? '';
-      hits = models.filter(
-        (m) => m.provider.toLowerCase().includes(head) && eq(m.id, tail),
-      );
-      if (hits.length === 0) {
-        hits = models.filter(
-          (m) => m.provider.toLowerCase().includes(head) && m.id.toLowerCase().includes(tail),
-        );
-      }
-    } else {
-      // 单段：先精确匹配模型 id，再退到 provider/id 子串
-      const q = parts[0] ?? '';
-      hits = models.filter((m) => eq(m.id, q));
-      if (hits.length === 0) {
-        hits = models.filter(
-          (m) => m.provider.toLowerCase().includes(q) || m.id.toLowerCase().includes(q),
-        );
-      }
-    }
+    const hits = matchModels(models, query);
     if (hits.length === 0) {
       return { ok: false, error: `没有匹配「${query}」的可用模型` };
     }
