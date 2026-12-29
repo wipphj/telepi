@@ -835,11 +835,18 @@
     }
   }
 
+  function pageInForeground() {
+    if (document.hidden) return false;
+    // 切到其他应用窗口时 document.hidden 可能仍是 false，需看窗口是否有焦点
+    if (typeof document.hasFocus === 'function') return document.hasFocus();
+    return true;
+  }
+
   function notifyApproval(ap) {
     if (!ap || !ap.id || state.notifiedApprovals.has(ap.id)) return;
     if (!notifySupported() || Notification.permission !== 'granted') return;
-    // 页面前台时已有审批卡片，不重复发系统通知；页面切到后台时再提醒
-    if (!document.hidden) return;
+    // 页面真正在前台（可见且有焦点）时已有审批卡片，不重复发系统通知
+    if (pageInForeground()) return;
     state.notifiedApprovals.add(ap.id);
     const body = [ap.reason || '', ap.preview || ''].filter(Boolean).join('\n').slice(0, 300);
     showSystemNotification(`⚠️ 需要确认：${ap.toolName}`, {
@@ -1795,6 +1802,10 @@
     } else {
       refreshAll().catch(() => {});
     }
+  });
+  window.addEventListener('blur', () => {
+    if (!state.token || els.app.classList.contains('hidden')) return;
+    notifyPendingApprovals();
   });
 
   const params = new URLSearchParams(location.search);
