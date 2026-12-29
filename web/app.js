@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  const APP_VERSION = '20261229-5';
   const $ = (id) => document.getElementById(id);
   const els = {
     login: $('login'),
@@ -716,6 +717,18 @@
   // 系统通知（浏览器 Notification API + Service Worker；需 HTTPS 或 localhost 安全上下文）
   // Android Chrome / iOS PWA 不支持 new Notification()，必须走 Service Worker。
   // ---------------------------------------------------------------------------
+  function reportClientLog(event, detail) {
+    try {
+      if (!state.token) return;
+      fetch('/api/client-log', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Telepi-Token': state.token },
+        body: JSON.stringify({ event, detail: { ...detail, version: APP_VERSION } }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  }
+
   function notifySupported() {
     return 'Notification' in window && window.isSecureContext;
   }
@@ -730,10 +743,16 @@
           navigator.serviceWorker.ready,
           new Promise((resolve) => setTimeout(() => resolve(reg), 3000)),
         ]);
-        return ready || reg;
-      } catch {
+        const active = ready || reg;
+        reportClientLog('sw_ready', {
+          active: Boolean(active && active.active),
+          controller: Boolean(navigator.serviceWorker.controller),
+        });
+        return active;
+      } catch (err) {
         // 注册失败不缓存，下次（如服务端刚恢复）还可以重试
         state.swPromise = null;
+        reportClientLog('sw_failed', { error: String(err && err.message ? err.message : err) });
         return null;
       }
     })();
@@ -741,8 +760,21 @@
   }
 
   async function showSystemNotification(title, opts = {}) {
-    if (!notifySupported() || Notification.permission !== 'granted') return false;
+    if (!notifySupported()) {
+      reportClientLog('notify_unsupported', { secure: window.isSecureContext });
+      return false;
+    }
+    if (Notification.permission !== 'granted') {
+      reportClientLog('notify_no_permission', { permission: Notification.permission });
+      return false;
+    }
     const options = { ...opts };
+    const context = {
+      hidden: document.hidden,
+      focus: typeof document.hasFocus === 'function' ? document.hasFocus() : null,
+      visibility: document.visibilityState,
+      tag: options.tag || '',
+    };
     const reg = await registerServiceWorker();
     if (reg && typeof reg.showNotification === 'function') {
       try {
@@ -751,8 +783,10 @@
           for (const n of old) n.close();
         }
         await reg.showNotification(title, options);
+        reportClientLog('notify_sent', { method: 'sw', ...context });
         return true;
       } catch (err) {
+        reportClientLog('notify_sw_error', { error: String(err && err.name ? `${err.name}: ${err.message}` : err) });
         console.warn('[telepi] Service Worker 通知失败', err);
       }
     }
@@ -763,8 +797,10 @@
         window.focus();
         n.close();
       };
+      reportClientLog('notify_sent', { method: 'constructor', ...context });
       return true;
     } catch (err) {
+      reportClientLog('notify_constructor_error', { error: String(err && err.name ? `${err.name}: ${err.message}` : err) });
       console.warn('[telepi] 系统通知失败', err);
       return false;
     }
@@ -846,7 +882,10 @@
     if (!ap || !ap.id || state.notifiedApprovals.has(ap.id)) return;
     if (!notifySupported() || Notification.permission !== 'granted') return;
     // 页面真正在前台（可见且有焦点）时已有审批卡片，不重复发系统通知
-    if (pageInForeground()) return;
+    if (pageInForeground()) {
+      reportClientLog('notify_skipped_foreground', { hidden: document.hidden });
+      return;
+    }
     state.notifiedApprovals.add(ap.id);
     const body = [ap.reason || '', ap.preview || ''].filter(Boolean).join('\n').slice(0, 300);
     showSystemNotification(`⚠️ 需要确认：${ap.toolName}`, {
@@ -1350,6 +1389,12 @@
   }
 
   async function bootstrap() {
+    reportClientLog('page_loaded', {
+      secure: window.isSecureContext,
+      permission: notifySupported() ? Notification.permission : 'unsupported',
+      sw: 'serviceWorker' in navigator,
+      hidden: document.hidden,
+    });
     if (notifySupported()) registerServiceWorker();
     await refreshAll();
     connectSSE();

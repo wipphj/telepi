@@ -428,6 +428,16 @@ export class WebServer {
       return;
     }
 
+    if (method === 'POST' && pathname === '/api/client-log') {
+      const body = await this.readJsonBody(req);
+      const obj = isObject(body) ? body : {};
+      const event = typeof obj.event === 'string' ? obj.event.slice(0, 80) : '';
+      const detail = isObject(obj.detail) ? JSON.stringify(obj.detail).slice(0, 600) : '';
+      logger.log('INFO', 'WEB_CLIENT_LOG', { event, detail });
+      this.sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/sessions') {
       const dir = this.getSessionDir();
       const sessions = dir ? listSessions(dir, bridge.sessionFile) : [];
