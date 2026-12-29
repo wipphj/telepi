@@ -26,12 +26,30 @@ import {
   formatBytes,
   resolveAllowedFilePath,
 } from './attachments.js';
+import { formatToolArgs, formatToolResult } from './session-store.js';
+
+export interface PromptToolStart {
+  id: string;
+  name: string;
+  summary: string;
+  args?: string;
+}
+
+export interface PromptToolResult {
+  id: string;
+  result: string;
+  isError: boolean;
+}
 
 export interface PromptSink {
   /** 模型正文增量 */
   onText(delta: string): void;
   /** 思考过程增量（如有） */
   onThinking(delta: string): void;
+  /** 工具调用开始（参数已确定） */
+  onToolStart?(tool: PromptToolStart): void;
+  /** 工具调用结束（含返回内容与是否出错） */
+  onToolResult?(tool: PromptToolResult): void;
 }
 
 export interface PromptResult {
@@ -374,12 +392,32 @@ export class AgentBridge {
     const session = this.runtime.session;
     await session.bindExtensions({});
     this.unsubscribe = session.subscribe((event) => {
-      if (event.type !== 'message_update') return;
-      const e = event.assistantMessageEvent;
-      if (e.type === 'text_delta') {
-        this.sink?.onText(e.delta);
-      } else if (e.type === 'thinking_delta') {
-        this.sink?.onThinking(e.delta);
+      if (event.type === 'message_update') {
+        const e = event.assistantMessageEvent;
+        if (e.type === 'text_delta') {
+          this.sink?.onText(e.delta);
+        } else if (e.type === 'thinking_delta') {
+          this.sink?.onThinking(e.delta);
+        }
+        return;
+      }
+      if (event.type === 'tool_execution_start') {
+        // 嵌套工具调用（扩展内部 ctx.executeTool）不写入主会话消息，也不展示
+        if (event.parentToolCallId) return;
+        const { summary, args } = formatToolArgs(event.args);
+        this.sink?.onToolStart?.({
+          id: event.toolCallId,
+          name: event.toolName,
+          summary,
+          ...(args ? { args } : {}),
+        });
+      } else if (event.type === 'tool_execution_end') {
+        if (event.parentToolCallId) return;
+        this.sink?.onToolResult?.({
+          id: event.toolCallId,
+          result: formatToolResult(event.result),
+          isError: Boolean(event.isError),
+        });
       }
     });
     this.session = session;

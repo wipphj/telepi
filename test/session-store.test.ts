@@ -6,6 +6,8 @@ import path from 'node:path';
 import {
   appendSessionName,
   deleteSessionFile,
+  formatToolArgs,
+  formatToolResult,
   listSessions,
   readSessionMessages,
   resolveSessionFile,
@@ -106,6 +108,24 @@ test('listSessions / readSessionMessages: 解析元数据、消息、图片与�
   assert.equal(assistant.turnCost.turns, 2);
   assert.ok(Math.abs(assistant.turnCost.cny - 4) < 1e-9);
   assert.equal(assistant.turnDateKey, '2026-12-22');
+});
+
+test('formatToolArgs / formatToolResult: 供实时推送与历史读取共用', () => {
+  const args = formatToolArgs({ path: 'a.txt', nested: { n: 1 } });
+  assert.equal(args.summary, JSON.stringify({ path: 'a.txt', nested: { n: 1 } }));
+  assert.equal(args.args, JSON.stringify({ path: 'a.txt', nested: { n: 1 } }, null, 2));
+  const circular: Record<string, unknown> = {};
+  circular.self = circular;
+  assert.deepEqual(formatToolArgs(circular), { summary: '', args: '' });
+  assert.equal(formatToolArgs(undefined).summary, '{}');
+
+  assert.equal(formatToolResult('plain text'), 'plain text');
+  assert.equal(
+    formatToolResult({ content: [{ type: 'text', text: 'line1' }, { type: 'text', text: 'line2' }] }),
+    'line1line2'
+  );
+  assert.equal(formatToolResult({ content: [] }), '');
+  assert.equal(formatToolResult(null), '');
 });
 
 test('resolveSessionFile: 只允许目录内 .jsonl，拒绝路径穿越', () => {

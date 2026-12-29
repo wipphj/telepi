@@ -84,6 +84,33 @@ function truncateRaw(s: string, max: number): string {
 const TOOL_ARGS_MAX = 20000;
 const TOOL_RESULT_MAX = 20000;
 
+export interface FormattedToolArgs {
+  summary: string;
+  /** 格式化 JSON 字符串；无法序列化时为空串 */
+  args: string;
+}
+
+/** 工具参数格式化为前端展示用的摘要与完整 JSON（共享给历史读取与实时推送） */
+export function formatToolArgs(args: unknown): FormattedToolArgs {
+  try {
+    return {
+      summary: truncateText(JSON.stringify(args ?? {}), 140),
+      args: truncateRaw(JSON.stringify(args ?? {}, null, 2), TOOL_ARGS_MAX),
+    };
+  } catch {
+    return { summary: '', args: '' };
+  }
+}
+
+/** 工具返回内容抽取为纯文本并截断（共享给历史读取与实时推送） */
+export function formatToolResult(result: unknown): string {
+  if (typeof result === 'string') return truncateRaw(result, TOOL_RESULT_MAX);
+  if (!result || typeof result !== 'object') return '';
+  const content = (result as { content?: unknown }).content;
+  if (content === undefined) return '';
+  return truncateRaw(extractParts(content).text, TOOL_RESULT_MAX);
+}
+
 function parseTimestamp(value: unknown, fallback = 0): number {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'string') {
@@ -114,14 +141,7 @@ function extractParts(content: unknown): {
       } else if (part.type === 'thinking' && typeof part.thinking === 'string') {
         thinking += part.thinking;
       } else if (part.type === 'toolCall') {
-        let summary = '';
-        let args = '';
-        try {
-          summary = truncateText(JSON.stringify(part.arguments ?? {}), 140);
-          args = truncateRaw(JSON.stringify(part.arguments ?? {}, null, 2), TOOL_ARGS_MAX);
-        } catch {
-          summary = '';
-        }
+        const { summary, args } = formatToolArgs(part.arguments);
         toolCalls.push({
           ...(typeof part.id === 'string' ? { id: part.id } : {}),
           name: part.name ?? 'tool',

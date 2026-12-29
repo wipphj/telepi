@@ -5,7 +5,7 @@ import type { Config } from './config.js';
 import type { FileLogger } from './logger.js';
 import type { StateStore } from './state.js';
 import { TgConflictError, TgFatalError, truncate, type TelegramClient, type TgUpdate } from './tg.js';
-import type { AgentBridge } from './agent.js';
+import type { AgentBridge, PromptSink } from './agent.js';
 import type { InboundProcessor } from './inbound.js';
 import type { ApprovalBroker } from './approval.js';
 import type { ReminderScheduler } from './scheduler.js';
@@ -537,6 +537,7 @@ export class TelegramDaemon {
             `- 会话 ID：\`${info.sessionId ?? '-'}\``,
             `- 消息数：${info.messageCount}`,
             `- 模型：${info.model ? `${info.model.provider}/${info.model.id}` : '-'}`,
+            `- Provider：${info.model?.provider ?? '-'}`,
             `- 思考级别：${info.thinkingLevel ?? '-'}`,
             '',
             '**当前会话用量**',
@@ -716,7 +717,7 @@ export class TelegramDaemon {
         void tg.editMessageText(chatId, initialMsgId, `${preview} ▌`, null);
       };
 
-      const sink = {
+      const sink: PromptSink = {
         onText: (delta: string) => {
           textBuf += delta;
           if (emitEvents && textBuf.length > 0) {
@@ -730,6 +731,29 @@ export class TelegramDaemon {
             this.deps.events?.emit({ type: 'delta', turnId, kind: 'thinking', delta });
           }
           updatePreview();
+        },
+        onToolStart: (tool) => {
+          if (!emitEvents) return;
+          this.deps.events?.emit({
+            type: 'tool_start',
+            turnId,
+            id: tool.id,
+            name: tool.name,
+            summary: tool.summary,
+            ...(tool.args ? { args: tool.args } : {}),
+            timestamp: Date.now(),
+          });
+        },
+        onToolResult: (tool) => {
+          if (!emitEvents) return;
+          this.deps.events?.emit({
+            type: 'tool_result',
+            turnId,
+            id: tool.id,
+            result: tool.result,
+            isError: tool.isError,
+            timestamp: Date.now(),
+          });
         },
       };
 

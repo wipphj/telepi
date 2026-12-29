@@ -997,6 +997,45 @@
     return { row, timeEl: time };
   }
 
+  function createToolCallElement(tc) {
+    const hasDetail = Boolean(tc.args || tc.result);
+    const line = document.createElement(hasDetail ? 'details' : 'div');
+    line.className = 'tool-call' + (tc.isError ? ' error' : '');
+    const headHtml = `<b>${escapeHtml(tc.name)}</b>` +
+      (tc.isError ? ' <span class="tool-err">失败</span>' : '') +
+      (hasDetail ? ' <span class="tool-summary">' + escapeHtml(tc.summary || '') + '</span>'
+                 : ' ' + escapeHtml(tc.summary || ''));
+    if (hasDetail) {
+      const sum = document.createElement('summary');
+      sum.innerHTML = headHtml;
+      line.appendChild(sum);
+      const body = document.createElement('div');
+      body.className = 'tool-call-body';
+      if (tc.args) {
+        const label = document.createElement('div');
+        label.className = 'tool-call-label';
+        label.textContent = '参数';
+        const pre = document.createElement('pre');
+        pre.textContent = tc.args;
+        body.appendChild(label);
+        body.appendChild(pre);
+      }
+      if (tc.result) {
+        const label = document.createElement('div');
+        label.className = 'tool-call-label';
+        label.textContent = tc.isError ? '错误输出' : '结果';
+        const pre = document.createElement('pre');
+        pre.textContent = tc.result;
+        body.appendChild(label);
+        body.appendChild(pre);
+      }
+      line.appendChild(body);
+    } else {
+      line.innerHTML = headHtml;
+    }
+    return line;
+  }
+
   function appendAssistantMessage(msg) {
     const { row, bubble, time } = createMessageRow('assistant', { timestamp: msg.timestamp });
     if (msg.thinking) {
@@ -1019,42 +1058,7 @@
       const tools = document.createElement('div');
       tools.className = 'tool-calls';
       for (const tc of msg.toolCalls) {
-        const hasDetail = Boolean(tc.args || tc.result);
-        const line = document.createElement(hasDetail ? 'details' : 'div');
-        line.className = 'tool-call' + (tc.isError ? ' error' : '');
-        const headHtml = `<b>${escapeHtml(tc.name)}</b>` +
-          (tc.isError ? ' <span class="tool-err">失败</span>' : '') +
-          (hasDetail ? ' <span class="tool-summary">' + escapeHtml(tc.summary || '') + '</span>'
-                     : ' ' + escapeHtml(tc.summary || ''));
-        if (hasDetail) {
-          const sum = document.createElement('summary');
-          sum.innerHTML = headHtml;
-          line.appendChild(sum);
-          const body = document.createElement('div');
-          body.className = 'tool-call-body';
-          if (tc.args) {
-            const label = document.createElement('div');
-            label.className = 'tool-call-label';
-            label.textContent = '参数';
-            const pre = document.createElement('pre');
-            pre.textContent = tc.args;
-            body.appendChild(label);
-            body.appendChild(pre);
-          }
-          if (tc.result) {
-            const label = document.createElement('div');
-            label.className = 'tool-call-label';
-            label.textContent = tc.isError ? '错误输出' : '结果';
-            const pre = document.createElement('pre');
-            pre.textContent = tc.result;
-            body.appendChild(label);
-            body.appendChild(pre);
-          }
-          line.appendChild(body);
-        } else {
-          line.innerHTML = headHtml;
-        }
-        tools.appendChild(line);
+        tools.appendChild(createToolCallElement(tc));
       }
       details.appendChild(summary);
       details.appendChild(tools);
@@ -1227,7 +1231,16 @@
     const cursor = document.createElement('span');
     cursor.textContent = ' ▌';
     textEl.appendChild(cursor);
+    const toolsDetails = document.createElement('details');
+    toolsDetails.className = 'thinking-details tool-details hidden';
+    const toolsSummary = document.createElement('summary');
+    toolsSummary.textContent = '🔧 工具调用（0）';
+    const toolsList = document.createElement('div');
+    toolsList.className = 'tool-calls';
+    toolsDetails.appendChild(toolsSummary);
+    toolsDetails.appendChild(toolsList);
     bubble.appendChild(thinkingDetails);
+    bubble.appendChild(toolsDetails);
     bubble.appendChild(textEl);
     els.chat.appendChild(row);
     live = {
@@ -1236,6 +1249,11 @@
       time,
       thinkingDetails,
       thinkingBody,
+      toolsDetails,
+      toolsSummary,
+      toolsList,
+      toolEls: new Map(),
+      toolCalls: [],
       textEl,
       text: '',
       thinking: '',
@@ -1285,6 +1303,38 @@
           live.thinkingDetails.classList.remove('hidden');
           live.thinkingBody.textContent = live.thinking;
         }
+        scrollToBottom();
+        break;
+      }
+      case 'tool_start': {
+        const live = ensureLive(ev.turnId);
+        if (live.toolEls.has(ev.id)) break;
+        const tc = {
+          id: ev.id,
+          name: ev.name || 'tool',
+          summary: ev.summary || '',
+          args: ev.args,
+        };
+        live.toolCalls.push(tc);
+        const el = createToolCallElement(tc);
+        live.toolEls.set(ev.id, { tc, el });
+        live.toolsList.appendChild(el);
+        live.toolsDetails.classList.remove('hidden');
+        live.toolsSummary.textContent = `🔧 工具调用（${live.toolCalls.length}）`;
+        scrollToBottom();
+        break;
+      }
+      case 'tool_result': {
+        const live = state.live.get(ev.turnId);
+        const entry = live && live.toolEls.get(ev.id);
+        if (!entry) break;
+        entry.tc.result = ev.result || '';
+        entry.tc.isError = Boolean(ev.isError);
+        const wasOpen = entry.el.tagName === 'DETAILS' && entry.el.open;
+        const replacement = createToolCallElement(entry.tc);
+        if (wasOpen && replacement.tagName === 'DETAILS') replacement.open = true;
+        entry.el.replaceWith(replacement);
+        entry.el = replacement;
         scrollToBottom();
         break;
       }

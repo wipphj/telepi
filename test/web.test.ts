@@ -577,6 +577,29 @@ test('Web: SSE 推送状态与事件', async () => {
     stubs.events.emit(event);
     const after = await readUntil(/"type":"approval_requested"/);
     assert.match(after, /"toolName":"bash"/);
+
+    stubs.events.emit({
+      type: 'tool_start',
+      turnId: 'turn-1',
+      id: 'tc-1',
+      name: 'read',
+      summary: '{"path":"a.txt"}',
+      args: '{\n  "path": "a.txt"\n}',
+      timestamp: Date.now(),
+    });
+    stubs.events.emit({
+      type: 'tool_result',
+      turnId: 'turn-1',
+      id: 'tc-1',
+      result: 'file body',
+      isError: false,
+      timestamp: Date.now(),
+    });
+    const toolStream = await readUntil(/"type":"tool_result"/);
+    assert.match(toolStream, /"type":"tool_start"/);
+    assert.match(toolStream, /"name":"read"/);
+    assert.match(toolStream, /"type":"tool_result"/);
+    assert.match(toolStream, /"result":"file body"/);
     controller.abort();
     await reader.cancel().catch(() => {});
   } finally {

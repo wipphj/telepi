@@ -39,6 +39,23 @@ export type TelepiEvent =
       delta: string;
     }
   | {
+      type: 'tool_start';
+      turnId: string;
+      id: string;
+      name: string;
+      summary: string;
+      args?: string;
+      timestamp: number;
+    }
+  | {
+      type: 'tool_result';
+      turnId: string;
+      id: string;
+      result: string;
+      isError: boolean;
+      timestamp: number;
+    }
+  | {
       type: 'turn_finished';
       turnId: string;
       source: 'tg' | 'web';
