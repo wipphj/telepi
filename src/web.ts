@@ -328,6 +328,14 @@ export class WebServer {
       this.sendStatic(res, path.join(this.webDir, 'style.css'), 'text/css; charset=utf-8');
       return;
     }
+    if (method === 'GET' && pathname === '/sw.js') {
+      this.sendStatic(
+        res,
+        path.join(this.webDir, 'sw.js'),
+        'application/javascript; charset=utf-8'
+      );
+      return;
+    }
     if (method === 'GET' && pathname === '/favicon.ico') {
       res.writeHead(204);
       res.end();

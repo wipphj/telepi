@@ -54,7 +54,9 @@
     dayCost: null,
     model: null,
     approvals: [],
-    approvalNotes: new Map(), // approvalId -> Notification
+    notifiedApprovals: new Set(), // 已弹过系统通知的 approvalId
+    notificationObjects: new Map(), // tag -> Notification（不支持 SW 时的回退）
+    swPromise: null,
     live: new Map(), // turnId -> { row, bubble, textEl, thinkingEl, thinkingBody, text, thinking }
     pendingImages: [], // [{data,mimeType,name}]
     optimistic: [], // 已发送但服务器 user_message 事件尚未到达的气泡 {text, row, timeEl}
@@ -711,10 +713,65 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 系统通知（浏览器 Notification API；需 HTTPS 或 localhost 安全上下文）
+  // 系统通知（浏览器 Notification API + Service Worker；需 HTTPS 或 localhost 安全上下文）
+  // Android Chrome / iOS PWA 不支持 new Notification()，必须走 Service Worker。
   // ---------------------------------------------------------------------------
   function notifySupported() {
     return 'Notification' in window && window.isSecureContext;
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return Promise.resolve(null);
+    if (state.swPromise) return state.swPromise;
+    state.swPromise = navigator.serviceWorker
+      .register('/sw.js')
+      .then(() => navigator.serviceWorker.ready)
+      .catch(() => null);
+    return state.swPromise;
+  }
+
+  async function showSystemNotification(title, opts = {}) {
+    if (!notifySupported() || Notification.permission !== 'granted') return false;
+    const options = { ...opts };
+    const reg = await registerServiceWorker();
+    if (reg && typeof reg.showNotification === 'function') {
+      try {
+        if (options.tag) {
+          const old = await reg.getNotifications({ tag: options.tag }).catch(() => []);
+          for (const n of old) n.close();
+        }
+        await reg.showNotification(title, options);
+        return true;
+      } catch {
+        /* fall through */
+      }
+    }
+    try {
+      const n = new Notification(title, options);
+      if (options.tag) state.notificationObjects.set(options.tag, n);
+      n.onclick = () => {
+        window.focus();
+        n.close();
+      };
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function closeSystemNotification(tag) {
+    const obj = state.notificationObjects.get(tag);
+    if (obj) {
+      state.notificationObjects.delete(tag);
+      try { obj.close(); } catch {}
+    }
+    const reg = state.swPromise ? await state.swPromise.catch(() => null) : null;
+    if (reg && typeof reg.getNotifications === 'function') {
+      try {
+        const list = await reg.getNotifications({ tag });
+        for (const n of list) n.close();
+      } catch {}
+    }
   }
 
   function updateNotifyBtn() {
@@ -748,42 +805,44 @@
     updateNotifyBtn();
     if (p === 'granted') {
       toast('系统通知已开启');
-      try {
-        const n = new Notification('telepi', { body: '有工具审批请求时会在这里提醒', tag: 'telepi-test' });
-        setTimeout(() => n.close(), 3000);
-      } catch {}
+      await registerServiceWorker();
+      if (state.approvals.length > 0) {
+        notifyPendingApprovals();
+      } else {
+        const tag = 'telepi-test';
+        const ok = await showSystemNotification('telepi', {
+          body: '系统通知已开启，有工具审批请求时会在这里提醒',
+          tag,
+        });
+        if (!ok) toast('系统通知发送失败：浏览器或系统可能屏蔽了通知');
+        setTimeout(() => closeSystemNotification(tag), 4000);
+      }
     } else if (p === 'denied') {
       toast('系统通知被浏览器阻止，请在地址栏站点设置中允许');
+    } else {
+      toast('未获得系统通知权限');
     }
   }
 
   function notifyApproval(ap) {
-    // 页面在前台时审批卡片与 toast 已可见，不重复弹系统通知
-    if (!document.hidden) return;
+    if (!ap || !ap.id || state.notifiedApprovals.has(ap.id)) return;
     if (!notifySupported() || Notification.permission !== 'granted') return;
-    try {
-      const body = [ap.reason || '', ap.preview || ''].filter(Boolean).join('\n').slice(0, 300);
-      const n = new Notification(`⚠️ 需要确认：${ap.toolName}`, {
-        body,
-        tag: `approval-${ap.id}`,
-        requireInteraction: true,
-      });
-      state.approvalNotes.set(ap.id, n);
-      n.onclick = () => {
-        window.focus();
-        n.close();
-        state.approvalNotes.delete(ap.id);
-      };
-      n.onclose = () => state.approvalNotes.delete(ap.id);
-    } catch {}
+    state.notifiedApprovals.add(ap.id);
+    const body = [ap.reason || '', ap.preview || ''].filter(Boolean).join('\n').slice(0, 300);
+    showSystemNotification(`⚠️ 需要确认：${ap.toolName}`, {
+      body,
+      tag: `approval-${ap.id}`,
+      requireInteraction: true,
+    });
   }
 
-  function closeApprovalNote(id) {
-    const n = state.approvalNotes.get(id);
-    if (n) {
-      state.approvalNotes.delete(id);
-      try { n.close(); } catch {}
-    }
+  function notifyPendingApprovals() {
+    for (const ap of state.approvals) notifyApproval(ap);
+  }
+
+  async function closeApprovalNote(id) {
+    state.notifiedApprovals.delete(id);
+    await closeSystemNotification(`approval-${id}`);
   }
 
   function renderApprovals() {
@@ -823,6 +882,7 @@
       card.appendChild(actions);
       els.approvals.appendChild(card);
     }
+    notifyPendingApprovals();
   }
 
   async function resolveApproval(id, approve) {
@@ -832,7 +892,7 @@
         body: JSON.stringify({ id, approve }),
       });
       state.approvals = state.approvals.filter((a) => a.id !== id);
-      closeApprovalNote(id);
+      await closeApprovalNote(id);
       renderApprovals();
     } catch (err) {
       toast(err.message || '审批失败');
@@ -1217,7 +1277,6 @@
           state.approvals.push(ev.approval);
           renderApprovals();
           toast(`⚠️ 工具 ${ev.approval.toolName} 等待确认`, 4000);
-          notifyApproval(ev.approval);
         }
         break;
       }
@@ -1271,6 +1330,7 @@
   }
 
   async function bootstrap() {
+    if (notifySupported()) registerServiceWorker();
     await refreshAll();
     connectSSE();
   }
