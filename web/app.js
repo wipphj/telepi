@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '20261229-5';
+  const APP_VERSION = '20261230-1';
   const $ = (id) => document.getElementById(id);
   const els = {
     login: $('login'),
@@ -72,6 +72,7 @@
     cmdOpen: false,
     seenCommandIds: new Set(),
     sseOpenedOnce: false,
+    renderedHistory: null, // { file, items: [{ sig, el }] } 历史消息增量渲染基线
   };
 
   const COMMANDS = [
@@ -523,7 +524,7 @@
       // 查看历史只读；当前实现切会话才设置 active，这里不会发生
     } else {
       state.messages = data.messages || [];
-      renderMessages();
+      renderMessages(data.file || '');
     }
   }
 
@@ -532,6 +533,26 @@
     await Promise.all([refreshSessions(), refreshSchedules()]);
     applyState(s);
     await loadMessages(null);
+  }
+
+  // visibilitychange 与 SSE 重连可能几乎同时发生：短时间内只发一次补刷新。
+  const RESUME_REFRESH_DEDUPE_MS = 5000;
+  let lastResumeRefreshAt = 0;
+  let resumeRefreshPromise = null;
+  function requestResumeRefresh() {
+    if (resumeRefreshPromise) return resumeRefreshPromise;
+    const now = Date.now();
+    if (now - lastResumeRefreshAt < RESUME_REFRESH_DEDUPE_MS) return Promise.resolve();
+    lastResumeRefreshAt = now;
+    resumeRefreshPromise = refreshAll()
+      .catch((err) => {
+        lastResumeRefreshAt = 0;
+        throw err;
+      })
+      .finally(() => {
+        resumeRefreshPromise = null;
+      });
+    return resumeRefreshPromise;
   }
 
   // ---------------------------------------------------------------------------
@@ -985,7 +1006,7 @@
     return { row, bubble, time };
   }
 
-  function appendUserMessage(msg) {
+  function appendUserMessage(msg, options = {}) {
     const { row, bubble, time } = createMessageRow('user', { timestamp: msg.timestamp });
     const textEl = document.createElement('div');
     textEl.textContent = msg.text || '';
@@ -993,7 +1014,7 @@
     const imagesEl = buildImagesHtml(msg.images);
     if (imagesEl) bubble.appendChild(imagesEl);
     els.chat.appendChild(row);
-    scrollToBottom();
+    if (options.scroll !== false) scrollToBottom();
     return { row, timeEl: time };
   }
 
@@ -1036,7 +1057,7 @@
     return line;
   }
 
-  function appendAssistantMessage(msg) {
+  function appendAssistantMessage(msg, options = {}) {
     const { row, bubble, time } = createMessageRow('assistant', { timestamp: msg.timestamp });
     if (msg.thinking) {
       const details = document.createElement('details');
@@ -1084,7 +1105,8 @@
       bubble.appendChild(createCostFooterElement(msg.footer || '', msg.turnCost));
     }
     els.chat.appendChild(row);
-    scrollToBottom();
+    if (options.scroll !== false) scrollToBottom();
+    return row;
   }
 
   function renderCommandEntry(entry) {
@@ -1171,31 +1193,126 @@
     return merged;
   }
 
-  function renderMessages() {
+  function toolCallsSignature(toolCalls) {
+    if (!Array.isArray(toolCalls) || toolCalls.length === 0) return '';
+    return toolCalls
+      .map((tc) =>
+        [
+          tc.id || '',
+          tc.name || '',
+          tc.summary || '',
+          tc.isError ? 1 : 0,
+          tc.args || '',
+          tc.result || '',
+        ].join('\u0002')
+      )
+      .join('\u0003');
+  }
+
+  function imagesSignature(images) {
+    if (!Array.isArray(images) || images.length === 0) return '';
+    return images
+      .map((img) => {
+        const data = img && typeof img.data === 'string' ? img.data : '';
+        const mime = (img && img.mimeType) || '';
+        return `${mime}:${data.length}:${data.slice(0, 24)}:${data.slice(-24)}`;
+      })
+      .join('\u0002');
+  }
+
+  function historyMessageSignature(msg) {
+    if (msg.role === 'user') {
+      return ['user', msg.timestamp || 0, msg.text || '', imagesSignature(msg.images)].join('\u0001');
+    }
+    return [
+      'assistant',
+      msg.timestamp || 0,
+      msg.text || '',
+      msg.thinking || '',
+      msg.footer || '',
+      msg.turnCost ? JSON.stringify(msg.turnCost) : '',
+      toolCallsSignature(msg.toolCalls),
+    ].join('\u0001');
+  }
+
+  function toRenderableHistoryMessage(msg) {
+    if (msg.role === 'user') return msg;
+    return {
+      text: msg.text,
+      thinking: msg.thinking,
+      toolCalls: msg.toolCalls,
+      timestamp: msg.timestamp,
+      footer: msg.footer || turnCostFooter(msg.turnCost, state.dayCost),
+      turnCost: msg.turnCost,
+    };
+  }
+
+  function appendHistoryMessage(msg, options = {}) {
+    if (msg.role === 'user') {
+      return appendUserMessage(msg, options).row;
+    }
+    return appendAssistantMessage(toRenderableHistoryMessage(msg), options);
+  }
+
+  // 比较已渲染历史消息与最新历史的签名，决定跳过/增量补尾部/全量重建。
+  function planMessagePatch(prevSigs, nextSigs) {
+    const prevLen = prevSigs.length;
+    const nextLen = nextSigs.length;
+    let keep = 0;
+    while (keep < prevLen && keep < nextLen && prevSigs[keep] === nextSigs[keep]) keep++;
+    if (keep === nextLen && prevLen === nextLen) return { mode: 'noop', keep };
+    if (keep === prevLen && nextLen >= prevLen) return { mode: 'patch', keep };
+    if (keep >= prevLen - 1 && nextLen > keep) return { mode: 'patch', keep };
+    return { mode: 'full', keep: 0 };
+  }
+
+  function renderMessages(sessionFile = '') {
+    const merged = mergeConsecutiveAssistants(state.messages);
+    const sigs = merged.map(historyMessageSignature);
+    const baseline = state.renderedHistory;
+    const fileKey = sessionFile || '';
+
+    if (baseline && baseline.file === fileKey) {
+      const plan = planMessagePatch(
+        baseline.items.map((it) => it.sig),
+        sigs
+      );
+      if (plan.mode === 'noop') return;
+      // 流式输出/乐观气泡会动态修改 DOM；需要变更历史时沿用全量重建，避免两层 DOM 交叉。
+      if (plan.mode === 'patch' && state.live.size === 0 && state.optimistic.length === 0) {
+        const keptItems = baseline.items.slice(0, plan.keep);
+        const keptEls = new Set(keptItems.map((it) => it.el));
+        for (const child of Array.from(els.chat.children)) {
+          if (!keptEls.has(child)) child.remove();
+        }
+        const nextItems = keptItems.slice();
+        for (let i = plan.keep; i < merged.length; i++) {
+          const el = appendHistoryMessage(merged[i], { scroll: false });
+          nextItems.push({ sig: sigs[i], el });
+        }
+        state.renderedHistory = { file: fileKey, items: nextItems };
+        scrollToBottom();
+        return;
+      }
+    }
+
     els.chat.innerHTML = '';
     state.live.clear();
     state.optimistic = [];
-    if (!state.messages.length) {
+    if (!merged.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
       empty.innerHTML = '<div class="big">💬</div><div>发送一条消息开始对话</div>';
       els.chat.appendChild(empty);
+      state.renderedHistory = { file: fileKey, items: [] };
       return;
     }
-    for (const msg of mergeConsecutiveAssistants(state.messages)) {
-      if (msg.role === 'user') {
-        appendUserMessage(msg);
-      } else {
-        appendAssistantMessage({
-          text: msg.text,
-          thinking: msg.thinking,
-          toolCalls: msg.toolCalls,
-          timestamp: msg.timestamp,
-          footer: msg.footer || turnCostFooter(msg.turnCost, state.dayCost),
-          turnCost: msg.turnCost,
-        });
-      }
+    const items = [];
+    for (let i = 0; i < merged.length; i++) {
+      const el = appendHistoryMessage(merged[i], { scroll: false });
+      items.push({ sig: sigs[i], el });
     }
+    state.renderedHistory = { file: fileKey, items };
     scrollToBottom();
   }
 
@@ -1421,7 +1538,7 @@
       els.connText.textContent = '在线';
       // telepi 重启/网络断开后 EventSource 会自动重连；重连成功时重新拉取会话/消息，补齐断线期间错过的事件
       if (isReconnect) {
-        refreshAll().catch(() => {});
+        requestResumeRefresh().catch(() => {});
       }
     };
     es.onmessage = (msg) => {
@@ -1895,7 +2012,7 @@
     if (document.hidden) {
       notifyPendingApprovals();
     } else {
-      refreshAll().catch(() => {});
+      requestResumeRefresh().catch(() => {});
     }
   });
   window.addEventListener('blur', () => {
