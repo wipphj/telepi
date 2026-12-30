@@ -28,7 +28,7 @@ test('listSessions / readSessionMessages: 解析元数据、消息、图片与�
   const dir = tmpSessions();
   const peakTs = Date.UTC(2026, 11, 22, 2, 0); // 2026-12-22 10:00 +08（高峰）
   const file = writeSession(dir, 's1.jsonl', [
-    { type: 'session', id: 'sid-1', timestamp: '2026-12-22T01:00:00.000Z', cwd: '/home/evan/telepi' },
+    { type: 'session', id: 'sid-1', timestamp: '2026-12-22T01:00:00.000Z', cwd: '/home/evan/Code/telepi' },
     {
       type: 'message',
       timestamp: '2026-12-22T02:00:00.000Z',

@@ -21,7 +21,7 @@ function makeSessionDir(): { dir: string; file: string } {
   const file = path.join(dir, 'a.jsonl');
   const peakTs = Date.UTC(2026, 11, 22, 2, 0);
   const lines = [
-    { type: 'session', id: 'sid-a', timestamp: '2026-12-22T01:00:00.000Z', cwd: '/home/evan/telepi' },
+    { type: 'session', id: 'sid-a', timestamp: '2026-12-22T01:00:00.000Z', cwd: '/home/evan/Code/telepi' },
     {
       type: 'message',
       message: {
@@ -652,7 +652,7 @@ test('Web: 历史消息的今日费用按时间顺序累计到该消息', async 
   const t1 = Date.UTC(2026, 11, 22, 2, 0);
   const t2 = Date.UTC(2026, 11, 22, 3, 0);
   const lines = [
-    { type: 'session', id: 'sid-cum', timestamp: '2026-12-22T01:00:00Z', cwd: '/home/evan/telepi' },
+    { type: 'session', id: 'sid-cum', timestamp: '2026-12-22T01:00:00Z', cwd: '/home/evan/Code/telepi' },
     { type: 'message', message: { role: 'user', timestamp: t1, content: [{ type: 'text', text: '第一轮' }] } },
     {
       type: 'message',

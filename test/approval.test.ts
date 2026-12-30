@@ -5,7 +5,7 @@ import type { FileLogger } from '../src/logger.js';
 import type { TelegramClient } from '../src/tg.js';
 import { EventBus } from '../src/event-bus.js';
 
-const cwd = '/home/evan/telepi';
+const cwd = '/home/evan/Code/telepi';
 const noopLogger = { log: () => undefined } as unknown as FileLogger;
 
 function classify(toolName: string, input: unknown, mode: ApprovalMode = 'dangerous') {

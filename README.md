@@ -22,7 +22,7 @@ Telegram ──getUpdates(长轮询, offset 持久化)──> telepi ──Pi SD
                                                        ~/.pi/agent/sessions/--home-evan-telepi--/
 ```
 
-**会话语义（方案 1）**：telepi 有专用工作目录 `/home/evan/telepi`，Pi SDK 按 cwd 编码隔离会话
+**会话语义（方案 1）**：telepi 有专用工作目录 `/home/evan/Code/telepi`，Pi SDK 按 cwd 编码隔离会话
 （`~/.pi/agent/sessions/--home-evan-telepi--/`）。`SessionManager.continueRecent(cwd)` 每次启动续
 "最近那条会话"——telepi 从不产生第二个会话文件（除 `/new` 手动开新线，旧线保留为存档，可用
 `pi -r` 找回），因此崩溃、部署重启后永远是同一条会话。
@@ -37,7 +37,7 @@ Telegram ──getUpdates(长轮询, offset 持久化)──> telepi ──Pi SD
 ## 目录结构
 
 ```
-/home/evan/telepi/
+/home/evan/Code/telepi/
 ├── src/
 │   ├── index.ts    # 入口：pidfile 单例、信号/崩溃处理、组装
 │   ├── config.ts   # 环境变量解析与校验（fail-fast）
@@ -80,7 +80,7 @@ Telegram ──getUpdates(长轮询, offset 持久化)──> telepi ──Pi SD
 ## 使用
 
 ```bash
-cd /home/evan/telepi
+cd /home/evan/Code/telepi
 npm install
 cp .env.example .env   # 填入 token 与 chat id，chmod 600 .env
 npm run dev            # 开发（tsx 直跑，无需构建）
@@ -121,7 +121,7 @@ sudo systemctl enable --now telepi
 journalctl -u telepi -f
 ```
 
-unit 要点：`Restart=always`（崩溃/409 退出后自动拉起）、`EnvironmentFile=/home/evan/telepi/.env`
+unit 要点：`Restart=always`（崩溃/409 退出后自动拉起）、`EnvironmentFile=/home/evan/Code/telepi/.env`
 （由 systemd 注入环境变量，与 dotenv 等效，避免 .env 权限问题）、stdout/stderr 进 journald。
 改代码后需 `npm run build && sudo systemctl restart telepi`。
 

@@ -108,6 +108,8 @@ export class AgentBridge {
   private readonly options: AgentBridgeOptions;
   /** 当前正在处理的 prompt 所属 chat（队列串行，同一时刻只有一个） */
   private activeChatId: number | null = null;
+  /** 项目工作目录（init 时确定）；切换会话时作为 cwdOverride，忽略 session header 里可能过期的 cwd */
+  private cwd: string | null = null;
 
   constructor(logger: FileLogger, options: AgentBridgeOptions = {}) {
     this.logger = logger;
@@ -120,6 +122,7 @@ export class AgentBridge {
   }
 
   async init(cwd: string): Promise<void> {
+    this.cwd = cwd;
     const createRuntime: CreateAgentSessionRuntimeFactory = async ({
       cwd: c,
       sessionManager,
@@ -496,7 +499,10 @@ export class AgentBridge {
   /** 切换到指定 session JSONL 并继续（仅 telepi 进程可执行，避免并发写者） */
   async switchSession(sessionFile: string): Promise<{ cancelled: boolean; sessionFile?: string }> {
     if (!this.runtime) throw new Error('AgentBridge 未初始化');
-    const res = await this.runtime.switchSession(sessionFile);
+    const res = await this.runtime.switchSession(
+      sessionFile,
+      this.cwd ? { cwdOverride: this.cwd } : undefined
+    );
     await this.bindSession();
     return { cancelled: res.cancelled, sessionFile: this.session?.sessionFile };
   }
