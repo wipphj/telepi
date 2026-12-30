@@ -308,10 +308,114 @@ export function readSessionMessages(filePath: string, now: number = Date.now()):
 interface CacheEntry {
   mtimeMs: number;
   size: number;
+  ino: number;
+  /** 已解析到的字节偏移（始终位于完整行边界） */
+  offset: number;
   meta: SessionMeta;
+  /** 汇总会话元数据时的中间状态（首条用户消息 / 自定义名称） */
+  firstUser?: string;
+  sessionName?: string;
+  failed?: boolean;
 }
 
 const listCache = new Map<string, CacheEntry>();
+
+/** 把一行 JSONL 汇总进会话元数据（供全量与增量解析共用） */
+function applySessionLine(entry: CacheEntry, line: string): void {
+  if (!line.trim()) return;
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!record || typeof record !== 'object') return;
+  const rec = record as {
+    type?: string;
+    id?: string;
+    timestamp?: unknown;
+    cwd?: string;
+    name?: unknown;
+    message?: { role?: string; content?: unknown; timestamp?: unknown };
+  };
+  const meta = entry.meta;
+  if (rec.type === 'session') {
+    if (rec.id) meta.id = rec.id;
+    if (typeof rec.cwd === 'string') meta.cwd = rec.cwd;
+    const ts = parseTimestamp(rec.timestamp);
+    if (ts > 0) meta.createdAt = ts;
+    return;
+  }
+  if (rec.type === 'session_info') {
+    const n = typeof rec.name === 'string' ? rec.name.trim() : '';
+    entry.sessionName = n || undefined;
+    return;
+  }
+  if (rec.type !== 'message' || !rec.message) return;
+  const role = rec.message.role;
+  if (role !== 'user' && role !== 'assistant') return;
+  meta.messageCount += 1;
+  if (role === 'user') {
+    meta.userMessageCount += 1;
+    if (entry.firstUser === undefined) {
+      const parts = extractParts(rec.message.content);
+      const text = parts.text.trim() || (parts.images.length > 0 ? '[图片]' : '');
+      if (text) entry.firstUser = text;
+    }
+  }
+  const ts = parseTimestamp(rec.message.timestamp, parseTimestamp(rec.timestamp, 0));
+  if (ts > meta.updatedAt) meta.updatedAt = ts;
+}
+
+/** 解析完一段完整行后刷新派生字段（summary / name） */
+function finalizeMeta(entry: CacheEntry): void {
+  const meta = entry.meta;
+  meta.summary = entry.firstUser ? truncateText(entry.firstUser, 100) : '(空会话)';
+  if (entry.sessionName) meta.name = entry.sessionName;
+  else delete meta.name;
+}
+
+/** 从指定字节偏移读取追加的完整行，返回消费的字节数与行列表 */
+function readCompleteLines(
+  filePath: string,
+  offset: number,
+  size: number
+): { lines: string[]; consumed: number } {
+  const length = size - offset;
+  if (length <= 0) return { lines: [], consumed: 0 };
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const buf = Buffer.allocUnsafe(length);
+    let read = 0;
+    while (read < length) {
+      const n = fs.readSync(fd, buf, read, length - read, offset + read);
+      if (n <= 0) break;
+      read += n;
+    }
+    const chunk = buf.subarray(0, read).toString('utf-8');
+    const lastNewline = chunk.lastIndexOf('\n');
+    const complete = lastNewline >= 0 ? chunk.slice(0, lastNewline) : '';
+    const consumedComplete = lastNewline >= 0 ? Buffer.byteLength(chunk.slice(0, lastNewline + 1), 'utf-8') : 0;
+    const tail = chunk.slice(lastNewline + 1);
+    // 末尾无换行：若是完整 JSON（历史文件可能不带结尾换行）则一并消费；
+    // 若是写入中的半行则留给下次继续解析。
+    if (tail.trim()) {
+      try {
+        JSON.parse(tail);
+        return {
+          lines: complete ? [...complete.split('\n'), tail] : [tail],
+          consumed: Buffer.byteLength(chunk, 'utf-8'),
+        };
+      } catch {
+        /* 不完整行，等待下次 */
+      }
+    }
+    if (lastNewline < 0) return { lines: [], consumed: 0 };
+    return { lines: complete ? complete.split('\n') : [], consumed: consumedComplete };
+  } finally {
+    fs.closeSync(fd);
+  }
+}
 
 /** 列出会话目录下的历史会话（按最近更新时间倒序） */
 export function listSessions(
@@ -324,6 +428,12 @@ export function listSessions(
   } catch {
     return [];
   }
+  const present = new Set(files);
+  for (const cachedPath of listCache.keys()) {
+    if (path.dirname(cachedPath) === sessionDir && !present.has(path.basename(cachedPath))) {
+      listCache.delete(cachedPath);
+    }
+  }
 
   const metas: SessionMeta[] = [];
   for (const fileName of files) {
@@ -334,85 +444,77 @@ export function listSessions(
     } catch {
       continue;
     }
-    const cached = listCache.get(full);
+    const resolveActive = (): boolean =>
+      activeFile ? path.resolve(activeFile) === path.resolve(full) : false;
+    let cached = listCache.get(full);
+
+    // 文件被替换（inode 变化）时丢弃缓存，强制全量解析
+    if (cached && cached.ino !== stat.ino) {
+      listCache.delete(full);
+      cached = undefined;
+    }
+
+    // 文件未变化：命中缓存
     if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      metas.push({
-        ...cached.meta,
-        active: activeFile ? path.resolve(activeFile) === path.resolve(full) : false,
-      });
+      metas.push({ ...cached.meta, active: resolveActive() });
       continue;
     }
 
-    const meta: SessionMeta = {
-      file: full,
-      fileName,
-      id: fileName,
-      createdAt: stat.birthtimeMs || stat.mtimeMs,
-      updatedAt: stat.mtimeMs,
-      messageCount: 0,
-      userMessageCount: 0,
-      summary: '',
+    // 追加写入且缓存仍有效（JSONL 只会 append）：只解析新增的完整行
+    if (
+      cached &&
+      !cached.failed &&
+      cached.offset > 0 &&
+      stat.size > cached.offset &&
+      stat.size >= cached.size
+    ) {
+      try {
+        const { lines, consumed } = readCompleteLines(full, cached.offset, stat.size);
+        for (const line of lines) applySessionLine(cached, line);
+        cached.offset += consumed;
+        cached.size = stat.size;
+        cached.mtimeMs = stat.mtimeMs;
+        cached.meta.updatedAt = Math.max(cached.meta.updatedAt, stat.mtimeMs);
+        finalizeMeta(cached);
+        metas.push({ ...cached.meta, active: resolveActive() });
+        continue;
+      } catch {
+        // 增量失败则回退到全量解析
+        cached = undefined;
+        listCache.delete(full);
+      }
+    }
+
+    const entry: CacheEntry = {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      ino: stat.ino,
+      offset: 0,
+      meta: {
+        file: full,
+        fileName,
+        id: fileName,
+        createdAt: stat.birthtimeMs || stat.mtimeMs,
+        updatedAt: stat.mtimeMs,
+        messageCount: 0,
+        userMessageCount: 0,
+        summary: '',
+      },
     };
 
     try {
-      const raw = fs.readFileSync(full, 'utf-8');
-      let firstUser: string | undefined;
-      let sessionName: string | undefined;
-      for (const line of raw.split('\n')) {
-        if (!line.trim()) continue;
-        let record: unknown;
-        try {
-          record = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (!record || typeof record !== 'object') continue;
-        const rec = record as {
-          type?: string;
-          id?: string;
-          timestamp?: unknown;
-          cwd?: string;
-          name?: unknown;
-          message?: { role?: string; content?: unknown; timestamp?: unknown };
-        };
-        if (rec.type === 'session') {
-          if (rec.id) meta.id = rec.id;
-          if (typeof rec.cwd === 'string') meta.cwd = rec.cwd;
-          const ts = parseTimestamp(rec.timestamp);
-          if (ts > 0) meta.createdAt = ts;
-          continue;
-        }
-        if (rec.type === 'session_info') {
-          const n = typeof rec.name === 'string' ? rec.name.trim() : '';
-          sessionName = n || undefined;
-          continue;
-        }
-        if (rec.type !== 'message' || !rec.message) continue;
-        const role = rec.message.role;
-        if (role !== 'user' && role !== 'assistant') continue;
-        meta.messageCount += 1;
-        if (role === 'user') {
-          meta.userMessageCount += 1;
-          if (firstUser === undefined) {
-            const parts = extractParts(rec.message.content);
-            const text = parts.text.trim() || (parts.images.length > 0 ? '[图片]' : '');
-            if (text) firstUser = text;
-          }
-        }
-        const ts = parseTimestamp(rec.message.timestamp, parseTimestamp(rec.timestamp, 0));
-        if (ts > meta.updatedAt) meta.updatedAt = ts;
-      }
-      meta.summary = firstUser ? truncateText(firstUser, 100) : '(空会话)';
-      if (sessionName) meta.name = sessionName;
+      const { lines, consumed } = readCompleteLines(full, 0, stat.size);
+      for (const line of lines) applySessionLine(entry, line);
+      entry.offset = consumed;
+      // 末尾可能有不完整行（写入中），下次文件变大时从 entry.offset 继续解析
+      finalizeMeta(entry);
     } catch {
-      meta.summary = '(无法读取)';
+      entry.meta.summary = '(无法读取)';
+      entry.failed = true;
     }
 
-    listCache.set(full, { mtimeMs: stat.mtimeMs, size: stat.size, meta });
-    metas.push({
-      ...meta,
-      active: activeFile ? path.resolve(activeFile) === path.resolve(full) : false,
-    });
+    listCache.set(full, entry);
+    metas.push({ ...entry.meta, active: resolveActive() });
   }
 
   metas.sort((a, b) => b.updatedAt - a.updatedAt);

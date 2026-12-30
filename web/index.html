@@ -2,10 +2,16 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="theme-color" content="#f5f4f0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="telepi">
   <title>telepi</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/icon-192.png">
+  <link rel="stylesheet" href="/style.css?v=20261231-1">
 </head>
 <body>
   <div id="login" class="login">
@@ -17,7 +23,7 @@
         <input id="login-token" type="password" autocomplete="current-password" placeholder="Web Token" required>
         <button type="submit">登录</button>
       </form>
-      <div id="login-error" class="login-error"></div>
+      <div id="login-error" class="login-error" role="alert"></div>
     </div>
   </div>
 
@@ -27,50 +33,63 @@
     <aside id="sidebar" class="sidebar" aria-label="历史会话">
       <div class="sidebar-head">
         <div class="brand"><span class="brand-mark">π</span> telepi</div>
-        <button id="sidebar-close" class="icon-btn" title="关闭侧栏">✕</button>
+        <button id="sidebar-close" class="icon-btn" title="关闭侧栏" aria-label="关闭侧栏">✕</button>
       </div>
       <button id="new-session" class="primary-btn">＋ 新建会话</button>
       <div class="search-wrap">
-        <input id="session-search" type="search" placeholder="搜索历史会话…" autocomplete="off">
+        <input id="session-search" type="search" placeholder="搜索历史会话…" autocomplete="off" aria-label="搜索历史会话">
       </div>
       <div class="section-label">历史会话</div>
       <div id="session-list" class="session-list"></div>
       <div class="section-label sched-label">定时提醒</div>
       <div id="schedule-list" class="schedule-list"></div>
       <div class="sidebar-foot">
-        <span id="conn-dot" class="conn-dot" title="连接状态"></span>
-        <span id="conn-text">连接中…</span>
+        <div class="conn-row">
+          <span id="conn-dot" class="conn-dot" title="连接状态"></span>
+          <span id="conn-text">连接中…</span>
+          <label class="enter-send-toggle" title="开启后 Enter 发送、Shift+Enter 换行；关闭则相反">
+            <input id="enter-send" type="checkbox">
+            <span>Enter 发送</span>
+          </label>
+        </div>
       </div>
     </aside>
 
     <main class="main">
+      <div id="conn-banner" class="conn-banner hidden" role="status" aria-live="polite">连接已断开，正在重连…</div>
       <header class="topbar">
-        <button id="menu-btn" class="icon-btn" title="历史会话">☰</button>
+        <button id="menu-btn" class="icon-btn" title="历史会话" aria-label="历史会话">☰</button>
         <div class="topbar-info">
           <div id="session-title" class="session-title">加载中…</div>
           <div id="session-meta" class="session-meta"></div>
         </div>
         <div class="topbar-right">
-          <button id="notify-btn" class="icon-btn notify-btn hidden" type="button" title="开启系统通知">🔕</button>
+          <button id="notify-btn" class="icon-btn notify-btn hidden" type="button" title="开启系统通知" aria-label="开启系统通知">🔕</button>
+          <button id="theme-btn" class="icon-btn" type="button" title="主题" aria-label="主题">🎨</button>
+          <div id="usage-chip" class="usage-chip hidden" title="会话累计用量">会话 0 tok</div>
           <div id="day-cost" class="day-cost" title="今日累计费用">今日 ¥0.0000</div>
           <div id="running-pill" class="running-pill hidden"><span class="spinner"></span>运行中</div>
           <button id="stop-btn" class="stop-btn hidden" title="中断当前任务">停止</button>
         </div>
       </header>
 
-      <section id="chat" class="chat" aria-live="polite"></section>
+      <section id="chat" class="chat" role="log" aria-label="对话内容"></section>
 
-      <div id="approvals" class="approvals"></div>
+      <button id="scroll-bottom" class="scroll-bottom hidden" type="button" aria-label="回到底部">
+        <span id="scroll-bottom-count">回到底部 ↓</span>
+      </button>
+
+      <div id="approvals" class="approvals hidden"></div>
 
       <footer class="composer">
-        <div id="cmd-menu" class="cmd-menu hidden"></div>
+        <div id="cmd-menu" class="cmd-menu hidden" role="listbox" aria-label="斜杠命令"></div>
         <div id="image-preview" class="image-preview hidden"></div>
         <div class="composer-row">
-          <label class="icon-btn attach-btn" title="添加图片">
+          <label class="icon-btn attach-btn" title="添加图片" aria-label="添加图片">
             📎
             <input id="file-input" type="file" accept="image/*" multiple hidden>
           </label>
-          <textarea id="prompt-input" rows="1" placeholder="发送消息..."></textarea>
+          <textarea id="prompt-input" rows="1" placeholder="发送消息..." aria-label="输入消息"></textarea>
           <button id="send-btn" class="send-btn" title="发送">发送</button>
         </div>
       </footer>
@@ -98,7 +117,12 @@
     </div>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=20261230-1"></script>
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="图片预览">
+    <button id="lightbox-close" class="lightbox-close" type="button" aria-label="关闭图片预览">✕</button>
+    <img id="lightbox-img" alt="图片预览">
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <script type="module" src="/app.js?v=20261231-1"></script>
 </body>
 </html>

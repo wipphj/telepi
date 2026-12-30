@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import type { Config } from './config.js';
 import type { FileLogger } from './logger.js';
@@ -42,6 +43,26 @@ const DEFAULT_WEB_DIR = path.resolve(__dirname, '..', 'web');
 const MAX_JSON_BODY_BYTES = 30 * 1024 * 1024;
 const MAX_PROMPT_TEXT_LENGTH = 200_000;
 const MAX_WEB_IMAGE_TOTAL_BYTES = 20 * 1024 * 1024;
+/** 历史消息分页默认/上限条数 */
+const MESSAGES_PAGE_DEFAULT = 80;
+const MESSAGES_PAGE_MAX = 500;
+/** SSE delta 合批间隔（毫秒） */
+const DELTA_FLUSH_MS = 40;
+
+interface StaticCacheEntry {
+  mtimeMs: number;
+  size: number;
+  raw: Buffer;
+  gzip?: Buffer;
+  br?: Buffer;
+  etag: string;
+}
+
+interface DeltaBuffer {
+  turnId: string;
+  kind: 'text' | 'thinking';
+  delta: string;
+}
 
 export interface WebServerOptions {
   config: Config;
@@ -110,6 +131,10 @@ export class WebServer {
   private unsubscribe: (() => void) | null = null;
   private heartbeat: NodeJS.Timeout | null = null;
   private listeningPort: number | null = null;
+  private readonly staticCache = new Map<string, StaticCacheEntry>();
+  private readonly pendingDeltas = new Map<string, DeltaBuffer>();
+  private deltaTimer: NodeJS.Timeout | null = null;
+  private costCache: { key: string; value: ReturnType<typeof summarizeCost> } | null = null;
 
   constructor(options: WebServerOptions) {
     this.opts = options;
@@ -207,6 +232,11 @@ export class WebServer {
       clearInterval(this.heartbeat);
       this.heartbeat = null;
     }
+    if (this.deltaTimer) {
+      clearTimeout(this.deltaTimer);
+      this.deltaTimer = null;
+    }
+    this.pendingDeltas.clear();
     for (const client of [...this.sseClients]) {
       try {
         client.end();
@@ -227,6 +257,41 @@ export class WebServer {
   }
 
   private broadcast(event: TelepiEvent): void {
+    if (event.type === 'delta') {
+      // 流式输出按 turnId+kind 合批，降低 SSE 写入与客户端重绘频率；
+      // 后续非 delta 事件（tool_start/turn_finished 等）会先 flush，保证顺序。
+      if (!event.delta) return;
+      const key = `${event.turnId}\u0001${event.kind}`;
+      const pending = this.pendingDeltas.get(key);
+      if (pending) {
+        pending.delta += event.delta;
+      } else {
+        this.pendingDeltas.set(key, { turnId: event.turnId, kind: event.kind, delta: event.delta });
+      }
+      if (!this.deltaTimer) {
+        this.deltaTimer = setTimeout(() => this.flushPendingDeltas(), DELTA_FLUSH_MS);
+        this.deltaTimer.unref?.();
+      }
+      return;
+    }
+    this.flushPendingDeltas();
+    this.writeEvent(event);
+  }
+
+  private flushPendingDeltas(): void {
+    if (this.deltaTimer) {
+      clearTimeout(this.deltaTimer);
+      this.deltaTimer = null;
+    }
+    if (this.pendingDeltas.size === 0) return;
+    const events = [...this.pendingDeltas.values()];
+    this.pendingDeltas.clear();
+    for (const ev of events) {
+      this.writeEvent({ type: 'delta', ...ev });
+    }
+  }
+
+  private writeEvent(event: TelepiEvent): void {
     if (this.sseClients.size === 0) return;
     const payload = `data: ${JSON.stringify(event)}\n\n`;
     for (const client of [...this.sseClients]) {
@@ -269,22 +334,98 @@ export class WebServer {
     res.end(payload);
   }
 
-  private sendStatic(res: http.ServerResponse, filePath: string, contentType: string): void {
+  /** 静态资源白名单路由：模块脚本 /js/<name>.js 等，拒绝目录穿越 */
+  private resolveStaticPath(pathname: string): { filePath: string; contentType: string } | null {
+    const fixed: Record<string, { rel: string; contentType: string }> = {
+      '/': { rel: 'index.html', contentType: 'text/html; charset=utf-8' },
+      '/index.html': { rel: 'index.html', contentType: 'text/html; charset=utf-8' },
+      '/app.js': { rel: 'app.js', contentType: 'application/javascript; charset=utf-8' },
+      '/style.css': { rel: 'style.css', contentType: 'text/css; charset=utf-8' },
+      '/sw.js': { rel: 'sw.js', contentType: 'application/javascript; charset=utf-8' },
+      '/manifest.webmanifest': {
+        rel: 'manifest.webmanifest',
+        contentType: 'application/manifest+json; charset=utf-8',
+      },
+    };
+    const hit = fixed[pathname];
+    if (hit) {
+      return { filePath: path.join(this.webDir, hit.rel), contentType: hit.contentType };
+    }
+    const moduleMatch = /^\/js\/([A-Za-z0-9_-]+\.js)$/.exec(pathname);
+    if (moduleMatch) {
+      return {
+        filePath: path.join(this.webDir, 'js', moduleMatch[1]!),
+        contentType: 'application/javascript; charset=utf-8',
+      };
+    }
+    const iconMatch = /^\/icons\/([A-Za-z0-9_-]+\.(?:svg|png))$/.exec(pathname);
+    if (iconMatch) {
+      const ext = iconMatch[1]!.endsWith('.svg') ? 'image/svg+xml' : 'image/png';
+      return { filePath: path.join(this.webDir, 'icons', iconMatch[1]!), contentType: ext };
+    }
+    return null;
+  }
+
+  private sendStatic(req: http.IncomingMessage, res: http.ServerResponse, filePath: string, contentType: string): void {
+    let stat: fs.Stats;
     try {
-      const content = fs.readFileSync(filePath);
-      res.writeHead(200, {
-        'Content-Type': contentType,
-        'Cache-Control': 'no-cache',
-        'X-Content-Type-Options': 'nosniff',
-        'Referrer-Policy': 'no-referrer',
-        'Content-Security-Policy':
-          "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'",
-      });
-      res.end(content);
+      stat = fs.statSync(filePath);
     } catch {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Not Found');
+      return;
     }
+    let entry = this.staticCache.get(filePath);
+    if (!entry || entry.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
+      try {
+        const raw = fs.readFileSync(filePath);
+        entry = {
+          mtimeMs: stat.mtimeMs,
+          size: stat.size,
+          raw,
+          etag: `"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`,
+        };
+        this.staticCache.set(filePath, entry);
+      } catch {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('Not Found');
+        return;
+      }
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': contentType,
+      'Cache-Control': 'no-cache',
+      ETag: entry.etag,
+      Vary: 'Accept-Encoding',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    };
+    if (contentType.startsWith('text/html')) {
+      headers['Content-Security-Policy'] =
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; manifest-src 'self'";
+    }
+    const ifNoneMatch = req.headers['if-none-match'];
+    if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',').some((v) => v.trim() === entry.etag)) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    const acceptEncoding = String(req.headers['accept-encoding'] ?? '');
+    let body = entry.raw;
+    if (entry.raw.length > 1024 && /\bbr\b/.test(acceptEncoding)) {
+      entry.br ??= zlib.brotliCompressSync(entry.raw, {
+        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 5 },
+      });
+      headers['Content-Encoding'] = 'br';
+      body = entry.br;
+    } else if (entry.raw.length > 1024 && /\bgzip\b/.test(acceptEncoding)) {
+      entry.gzip ??= zlib.gzipSync(entry.raw, { level: 6 });
+      headers['Content-Encoding'] = 'gzip';
+      body = entry.gzip;
+    }
+    headers['Content-Length'] = String(body.length);
+    res.writeHead(200, headers);
+    res.end(body);
   }
 
   private async readJsonBody(req: http.IncomingMessage): Promise<unknown> {
@@ -312,34 +453,12 @@ export class WebServer {
     const pathname = url.pathname;
 
     // 静态页无需 token（页面本身不含敏感数据；API 全部要求 token）
-    if (method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
-      this.sendStatic(res, path.join(this.webDir, 'index.html'), 'text/html; charset=utf-8');
-      return;
-    }
-    if (method === 'GET' && pathname === '/app.js') {
-      this.sendStatic(
-        res,
-        path.join(this.webDir, 'app.js'),
-        'application/javascript; charset=utf-8'
-      );
-      return;
-    }
-    if (method === 'GET' && pathname === '/style.css') {
-      this.sendStatic(res, path.join(this.webDir, 'style.css'), 'text/css; charset=utf-8');
-      return;
-    }
-    if (method === 'GET' && pathname === '/sw.js') {
-      this.sendStatic(
-        res,
-        path.join(this.webDir, 'sw.js'),
-        'application/javascript; charset=utf-8'
-      );
-      return;
-    }
-    if (method === 'GET' && pathname === '/favicon.ico') {
-      res.writeHead(204);
-      res.end();
-      return;
+    if (method === 'GET') {
+      const staticFile = this.resolveStaticPath(pathname);
+      if (staticFile) {
+        this.sendStatic(req, res, staticFile.filePath, staticFile.contentType);
+        return;
+      }
     }
 
     if (!pathname.startsWith('/api/')) {
@@ -372,6 +491,16 @@ export class WebServer {
     }
   }
 
+  private getSessionCost(): ReturnType<typeof summarizeCost> {
+    const messages = this.opts.bridge.getBillingMessages();
+    const status = this.opts.bridge.getStatus();
+    const key = `${status.sessionFile ?? ''}|${status.messageCount ?? 0}|${messages.length}`;
+    if (this.costCache && this.costCache.key === key) return this.costCache.value;
+    const value = summarizeCost(messages);
+    this.costCache = { key, value };
+    return value;
+  }
+
   private buildState(): JsonObject {
     const { bridge, approvals, scheduler, ownerChatId, dailyUsage } = this.opts;
     return {
@@ -380,7 +509,7 @@ export class WebServer {
       activeFile: bridge.sessionFile ?? null,
       sessionDir: this.getSessionDir() ?? null,
       dayCost: dailyUsage.getToday(),
-      sessionCost: summarizeCost(bridge.getBillingMessages()),
+      sessionCost: this.getSessionCost(),
       approvals: approvals.pendingList(),
       schedules: scheduler.list(ownerChatId),
       ownerChatId,
@@ -495,13 +624,29 @@ export class WebServer {
       const merged = [...readSessionMessages(target), ...commandMessages].sort(
         (a, b) => a.timestamp - b.timestamp
       );
-      const messages = attachMessageFooters(merged);
+      const full = attachMessageFooters(merged);
+      const total = full.length;
+      const limitRaw = Number(url.searchParams.get('limit') ?? '');
+      const limit =
+        Number.isFinite(limitRaw) && limitRaw > 0
+          ? Math.min(Math.floor(limitRaw), MESSAGES_PAGE_MAX)
+          : MESSAGES_PAGE_DEFAULT;
+      const beforeRaw = url.searchParams.get('before');
+      let end = total;
+      if (beforeRaw !== null && beforeRaw !== '') {
+        const before = Number(beforeRaw);
+        if (Number.isFinite(before)) end = Math.max(0, Math.min(total, Math.floor(before)));
+      }
+      const start = Math.max(0, end - limit);
       this.sendJson(res, 200, {
         ok: true,
         file: target,
         fileName: path.basename(target),
         isActive,
-        messages,
+        messages: full.slice(start, end),
+        total,
+        before: start,
+        hasMore: start > 0,
         dayCost: dailyUsage.getToday(),
       });
       return;

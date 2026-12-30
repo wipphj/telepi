@@ -2,22 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { planMessagePatch as planMessagePatchModule } from '../web/js/patch.js';
 
-// 前端无构建链，直接提取 web/app.js 中的纯逻辑函数做单测
-const source = fs.readFileSync(path.resolve(process.cwd(), 'web/app.js'), 'utf8');
+// 前端模块化后直接 import 纯逻辑模块；requestResumeRefresh 仍从 data.js 提取做去重单测
+const dataSource = fs.readFileSync(path.resolve(process.cwd(), 'web/js/data.js'), 'utf8');
 
-function extractPlanner(): (prev: string[], next: string[]) => { mode: string; keep: number } {
-  const start = source.indexOf('  // 比较已渲染历史消息与最新历史的签名');
-  const end = source.indexOf('\n  function renderMessages(', start);
-  assert.ok(start >= 0 && end > start, '未能定位 planMessagePatch');
-  const code = source.slice(start, end);
-  return new Function(`${code}\nreturn planMessagePatch;`)() as (
-    prev: string[],
-    next: string[]
-  ) => { mode: string; keep: number };
-}
-
-const planMessagePatch = extractPlanner();
+const planMessagePatch = planMessagePatchModule as (
+  prev: string[],
+  next: string[]
+) => { mode: string; keep: number };
 
 test('planMessagePatch: 签名完全一致时跳过重渲染', () => {
   assert.deepEqual(planMessagePatch(['a', 'b'], ['a', 'b']), { mode: 'noop', keep: 2 });
@@ -48,10 +41,12 @@ test('planMessagePatch: 中途变化或历史缩短时全量重建，保证顺�
 });
 
 test('requestResumeRefresh: visibilitychange 与 SSE 重连在窗口期内只刷新一次', async () => {
-  const start = source.indexOf('  const RESUME_REFRESH_DEDUPE_MS = 5000;');
-  const end = source.indexOf('\n  // ---------------------------------------------------------------------------\n  // 渲染：会话', start);
+  const start = dataSource.indexOf('const RESUME_REFRESH_DEDUPE_MS = 5000;');
+  const end = dataSource.indexOf('\n  return resumeRefreshPromise;', start);
   assert.ok(start >= 0 && end > start, '未能定位 requestResumeRefresh');
-  const code = source.slice(start, end);
+  const code = dataSource
+    .slice(start, end + '\n  return resumeRefreshPromise;\n}'.length)
+    .replace('export function requestResumeRefresh', 'function requestResumeRefresh');
 
   let now = 1_000_000;
   const FakeDate = { now: () => now };

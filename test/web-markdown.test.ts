@@ -1,18 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { renderMarkdown as renderMarkdownModule } from '../web/js/markdown.js';
 
-// 直接加载浏览器端 web/app.js 里的 Markdown 渲染函数（无构建链，避免复制实现）
-const source = fs.readFileSync(path.resolve(process.cwd(), 'web/app.js'), 'utf8');
-const start = source.indexOf('  function escapeHtml');
-const end = source.indexOf(
-  '  // ---------------------------------------------------------------------------\n  // API / 登录'
-);
-assert.ok(start >= 0 && end > start, '未能定位 web/app.js 的 Markdown 渲染代码');
-const renderMarkdown = new Function(`${source.slice(start, end)}\nreturn renderMarkdown;`)() as (
-  src: string
-) => string;
+// 前端模块化后无构建链，直接 import 浏览器端 Markdown 渲染模块（ES module）
+const renderMarkdown = renderMarkdownModule as (src: string) => string;
 
 test('renderMarkdown: 有序列表项之间有空行时仍是同一个列表，不会每项都从 1 重新编号', () => {
   const html = renderMarkdown('1. 第一\n\n2. 第二\n\n3. 第三');

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="telepi">
+  <rect x="41" y="41" width="430" height="430" rx="112" fill="#0f766e"/>
+  <g fill="#ffffff">
+    <rect x="138" y="154" width="236" height="50" rx="22"/>
+    <rect x="200" y="154" width="56" height="215" rx="20"/>
+    <rect x="302" y="154" width="56" height="195" rx="20"/>
+    <rect x="302" y="300" width="52" height="49" rx="20"/>
+  </g>
+</svg>

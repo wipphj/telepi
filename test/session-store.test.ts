@@ -186,3 +186,59 @@ test('appendSessionName / deleteSessionFile: 保持 JSONL 格式、会话树 id 
   assert.equal(fs.existsSync(file), false);
   assert.equal(listSessions(dir, file).length, 0);
 });
+
+test('listSessions: 追加写入时增量解析，半行等待写入完成后再计入', () => {
+  const dir = tmpSessions();
+  const file = writeSession(dir, 'inc.jsonl', [
+    { type: 'session', id: 'sid-inc', timestamp: '2026-12-22T00:00:00Z' },
+    { type: 'message', message: { role: 'user', timestamp: 1790000000000, content: '第一条' } },
+  ]);
+  let meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.messageCount, 1);
+  assert.equal(meta.userMessageCount, 1);
+  assert.match(meta.summary, /第一条/);
+
+  // 追加一条不完整半行：不应计入
+  fs.appendFileSync(
+    file,
+    '{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"回'
+  );
+  meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.messageCount, 1);
+
+  // 补完该行并追加新一轮 user 消息
+  fs.appendFileSync(file, '复内容"}]}}');
+  fs.appendFileSync(
+    file,
+    '\n' +
+      JSON.stringify({
+        type: 'message',
+        message: { role: 'user', timestamp: 1790000001000, content: '第二条' },
+      }) +
+      '\n'
+  );
+  meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.messageCount, 3);
+  assert.equal(meta.userMessageCount, 2);
+  // summary 保持首条用户消息
+  assert.match(meta.summary, /第一条/);
+
+  // 改名（追加 session_info）同样走增量路径
+  appendSessionName(file, '增量改名');
+  meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.name, '增量改名');
+  assert.equal(meta.messageCount, 3);
+});
+
+test('listSessions: 无结尾换行的完整记录也能解析（首次读取）', () => {
+  const dir = tmpSessions();
+  const file = path.join(dir, 'no-newline.jsonl');
+  const lines = [
+    { type: 'session', id: 'sid-nn', timestamp: '2026-12-22T00:00:00Z' },
+    { type: 'message', message: { role: 'user', timestamp: 1790000000000, content: '没有结尾换行' } },
+  ];
+  fs.writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n'));
+  const meta = listSessions(dir, file)[0]!;
+  assert.equal(meta.messageCount, 1);
+  assert.match(meta.summary, /没有结尾换行/);
+});
