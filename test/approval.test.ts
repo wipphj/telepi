@@ -62,6 +62,32 @@ test('classifyToolCall: 文件修改受保护目录/越界时询问', () => {
   }
 });
 
+test('classifyToolCall: 额外工作目录内写入免审批，敏感路径仍询问', () => {
+  const extra = ['/home/evan/Code', '/tmp'];
+  const classifyExtra = (toolName: string, input: unknown) =>
+    classifyToolCall(toolName, input, 'dangerous', cwd, extra);
+
+  for (const p of [
+    '/home/evan/Code/other-project/file.ts',
+    '/home/evan/Code/beszel-esxi-agent/main.go',
+    '/tmp/scratch/test.txt',
+  ]) {
+    assert.equal(classifyExtra('write', { path: p, content: 'x' }).action, 'allow', `应放行：${p}`);
+    assert.equal(classifyExtra('edit', { path: p }).action, 'allow', `应放行：${p}`);
+  }
+
+  for (const p of [
+    '/etc/hosts',
+    '/var/tmp/outside.txt',
+    '/home/evan/Code/other/.env',
+    '/tmp/.env',
+    '/home/evan/Code/other/.git/config',
+    '/tmp/project/node_modules/x.js',
+  ]) {
+    assert.equal(classifyExtra('write', { path: p, content: 'x' }).action, 'ask', `应询问：${p}`);
+  }
+});
+
 test('classifyToolCall: off / all 模式', () => {
   assert.equal(classify('bash', { command: 'rm -rf /' }, 'off').action, 'allow');
   assert.equal(classify('bash', { command: 'echo hi' }, 'all').action, 'ask');

@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import path from 'node:path';
 import type { ApprovalMode } from './approval.js';
 
 export interface Config {
@@ -17,6 +18,8 @@ export interface Config {
   inboundDir: string;
   /** 工具调用审批模式：off / dangerous / all */
   approvalMode: ApprovalMode;
+  /** write/edit 免审批的额外目录（cwd 始终允许） */
+  approvalWriteRoots: readonly string[];
   /** 审批等待超时（毫秒），超时自动拒绝 */
   approvalTimeoutMs: number;
   /** 定时提醒持久化文件 */
@@ -43,6 +46,12 @@ function parseIntEnv(name: string, def: number): number {
   const n = Number.parseInt(raw, 10);
   if (Number.isNaN(n) || n <= 0) return def;
   return n;
+}
+
+function parseRootList(raw: string | undefined, base: string, defaults: readonly string[]): string[] {
+  const value = (raw ?? '').trim();
+  const parts = (value ? value.split(',') : [...defaults]).map((p) => p.trim()).filter(Boolean);
+  return parts.map((p) => (path.isAbsolute(p) ? path.resolve(p) : path.resolve(base, p)));
 }
 
 function parseApprovalMode(raw: string | undefined): ApprovalMode {
@@ -85,6 +94,10 @@ export function loadConfig(projectRoot: string): Config {
     outDir: (process.env.OUT_DIR ?? '').trim() || `${projectRoot}/out`,
     inboundDir: (process.env.INBOUND_DIR ?? '').trim() || `${projectRoot}/tmp/inbound`,
     approvalMode: parseApprovalMode(process.env.APPROVAL_MODE),
+    approvalWriteRoots: parseRootList(process.env.APPROVAL_WRITE_ROOTS, projectRoot, [
+      path.resolve(projectRoot, '..'),
+      '/tmp',
+    ]),
     approvalTimeoutMs: parseIntEnv('APPROVAL_TIMEOUT_SEC', 120) * 1000,
     scheduleFile: (process.env.SCHEDULE_FILE ?? '').trim() || `${projectRoot}/schedules.json`,
     usageDailyFile: (process.env.USAGE_DAILY_FILE ?? '').trim() || `${projectRoot}/usage-daily.json`,

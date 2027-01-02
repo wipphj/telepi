@@ -74,6 +74,7 @@ async function main(): Promise<void> {
     mode: config.approvalMode,
     timeoutMs: config.approvalTimeoutMs,
     cwd: config.cwd,
+    writeRoots: config.approvalWriteRoots,
     tg,
     logger,
     events,

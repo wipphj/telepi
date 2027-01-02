@@ -27,6 +27,8 @@ export interface ApprovalBrokerOptions {
   mode: ApprovalMode;
   timeoutMs: number;
   cwd: string;
+  /** 额外允许 write/edit 的目录（cwd 始终允许；.env/.git/node_modules 仍询问） */
+  writeRoots?: readonly string[];
   tg: TelegramClient;
   logger: FileLogger;
   /** 可选事件总线：向 Web 等渠道广播审批状态 */
@@ -92,22 +94,23 @@ const DANGEROUS_COMMAND_PATTERNS: Array<{ re: RegExp; reason: string }> = [
 function classifyFileMutation(
   toolName: string,
   input: unknown,
-  cwd: string
+  cwd: string,
+  extraWriteRoots: readonly string[] = []
 ): ApprovalDecision {
   if (toolName !== 'write' && toolName !== 'edit') return { action: 'allow' };
   const rawPath = isRecord(input) && typeof input.path === 'string' ? input.path : '';
   if (!rawPath) return { action: 'ask', reason: `${toolName} 未提供路径` };
   const resolved = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(cwd, rawPath);
-  const rel = path.relative(cwd, resolved);
   const base = path.basename(resolved);
   if (base === '.env' || base.startsWith('.env.')) {
     return { action: 'ask', reason: `修改环境变量文件 ${rawPath}` };
   }
-  if (rel.split(path.sep).some((part) => part === '.git' || part === 'node_modules')) {
+  if (resolved.split(path.sep).some((part) => part === '.git' || part === 'node_modules')) {
     return { action: 'ask', reason: `修改受保护目录 ${rawPath}` };
   }
-  if (!isInside(cwd, resolved)) {
-    return { action: 'ask', reason: `写入工作目录之外的文件 ${rawPath}` };
+  const writeRoots = [cwd, ...extraWriteRoots.map((root) => path.resolve(root))];
+  if (!writeRoots.some((root) => isInside(root, resolved))) {
+    return { action: 'ask', reason: `写入允许目录之外的文件 ${rawPath}` };
   }
   return { action: 'allow' };
 }
@@ -120,7 +123,8 @@ export function classifyToolCall(
   toolName: string,
   input: unknown,
   mode: ApprovalMode,
-  cwd: string
+  cwd: string,
+  extraWriteRoots: readonly string[] = []
 ): ApprovalDecision {
   if (mode === 'off') return { action: 'allow' };
   if (mode === 'all') return { action: 'ask', reason: `所有工具调用（模式 all）：${toolName}` };
@@ -135,7 +139,7 @@ export function classifyToolCall(
   }
 
   if (toolName === 'write' || toolName === 'edit') {
-    return classifyFileMutation(toolName, input, cwd);
+    return classifyFileMutation(toolName, input, cwd, extraWriteRoots);
   }
 
   return { action: 'allow' };
@@ -168,6 +172,7 @@ export class ApprovalBroker {
   private readonly mode: ApprovalMode;
   private readonly timeoutMs: number;
   private readonly cwd: string;
+  private readonly writeRoots: readonly string[];
   private readonly events?: EventBus;
   private readonly pending = new Map<string, PendingApproval>();
 
@@ -177,6 +182,7 @@ export class ApprovalBroker {
     this.mode = options.mode;
     this.timeoutMs = Math.max(options.timeoutMs, 1000);
     this.cwd = options.cwd;
+    this.writeRoots = options.writeRoots ?? [];
     this.events = options.events;
   }
 
@@ -213,7 +219,7 @@ export class ApprovalBroker {
   }
 
   evaluate(toolName: string, input: unknown): ApprovalDecision {
-    return classifyToolCall(toolName, input, this.mode, this.cwd);
+    return classifyToolCall(toolName, input, this.mode, this.cwd, this.writeRoots);
   }
 
   async request(req: ApprovalRequest): Promise<ApprovalOutcome> {
