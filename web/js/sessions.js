@@ -71,7 +71,7 @@ function createSessionItem() {
     return btn;
   };
   const rename = makeBtn('✎', '重命名会话', '', (s) => handlers.onRename(s));
-  const archive = makeBtn('📦', '归档会话（保留内容，仅折叠）', '', (s) => handlers.onArchive(s));
+  const archive = makeBtn('📦', '归档会话（保留内容，仅折叠）', '', (s) => handlers.onArchive(s, !s.archived));
   const del = makeBtn('🗑', '删除会话', 'danger', (s) => handlers.onDelete(s));
   actions.appendChild(rename);
   actions.appendChild(archive);

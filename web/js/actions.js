@@ -56,14 +56,15 @@ export async function renameSession(session) {
 }
 
 export async function archiveSession(session, archived) {
+  const target = typeof archived === 'boolean' ? archived : !session.archived;
   try {
     await api('/api/session/archive', {
       method: 'POST',
-      body: JSON.stringify({ file: session.fileName, archived }),
+      body: JSON.stringify({ file: session.fileName, archived: target }),
     });
-    session.archived = archived;
+    session.archived = target;
     renderSessions();
-    toast(archived ? '已归档会话（内容保留，可随时展开）' : '已取消归档');
+    toast(target ? '已归档会话（内容保留，可随时展开）' : '已取消归档');
   } catch (err) {
     toast(err.message || '归档失败');
   }
